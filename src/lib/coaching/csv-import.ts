@@ -1,7 +1,7 @@
 import type { Board, Game, Player, Stat, Position } from './board';
 import { POSITIONS } from './board';
 import type { StatColumn, StatGroup } from './stat-data';
-import { inningsOuts, isCountingStat, suggestedContribution } from './stat-data';
+import { inningsOuts, isCountingStat, suggestedContribution, importedGameSeason } from './stat-data';
 export const NEW_PLAYER='__new__', REVIEW_PLAYER='__review__';
 export type ImportRow = { id:string;name:string;number:string;stats:Stat;positions:Position[];playerId:string;ambiguous:boolean;matchNote:string };
 export type ParsedImport={rows:ImportRow[];columns:StatColumn[];warnings:string[];gamesPlayed?:number};
@@ -116,7 +116,7 @@ export function applyStatsImport(board:Board,request:ImportRequest,newId:()=>str
  const stats=compileStatsImport(mapped,players);
  const updatedPlayers=players.map(p=>{const row=mapped.find(r=>r.playerId===p.id);const fillName=row&&legacyNameMatch(p.name,row.name)&&!players.some(other=>other.id!==p.id&&norm(other.name)===norm(row.name));
  return row?{...p,name:fillName?row.name:p.name,number:p.number||row.number,positions:request.mergePositions?[...new Set([...(p.positions??[]),...row.positions])]:p.positions}:p;});
- if(request.mode==='season')return {...board,players:updatedPlayers,statsSeason:request.season,games:board.games.map(g=>(g.statsSeason||g.date?.match(/\b(\d{4})\b/)?.[1])===request.season&&!!g.importLabel?{...g,statsContribution:'included' as const}:g),seasonImports:[...(board.seasonImports??[]).filter(s=>s.season!==request.season),{id:existing?.id??newId(),season:request.season,label:request.label,fingerprint:request.fingerprint,importedAt:request.importedAt,stats,columns:request.columns,eraInnings:request.eraInnings,gamesPlayed:request.gamesPlayed,coveredGameIds:board.games.filter(g=>(g.statsSeason||g.date?.match(/\b(\d{4})\b/)?.[1])===request.season&&g.importLabel).map(g=>g.id)}]};
+ if(request.mode==='season')return {...board,players:updatedPlayers,statsSeason:request.season,games:board.games.map(g=>importedGameSeason(board,g)===request.season&&!!g.importLabel?{...g,statsSeason:request.season,statsContribution:'included' as const}:g),seasonImports:[...(board.seasonImports??[]).filter(s=>s.season!==request.season),{id:existing?.id??newId(),season:request.season,label:request.label,fingerprint:request.fingerprint,importedAt:request.importedAt,stats,columns:request.columns,eraInnings:request.eraInnings,gamesPlayed:request.gamesPlayed,coveredGameIds:board.games.filter(g=>importedGameSeason(board,g)===request.season&&g.importLabel).map(g=>g.id)}]};
  if(!board.games.some(g=>g.id===request.gameId))throw new Error('The selected game no longer exists.');
  return {...board,players:updatedPlayers,statsSeason:request.season,games:board.games.map(g=>g.id===request.gameId?{...g,stats,statsSeason:request.season,statsContribution:request.contribution??suggestedContribution(board,g.id,request.season),eraInnings:request.eraInnings,statColumns:request.columns,importedAt:request.importedAt,importLabel:request.label,importFingerprint:request.fingerprint}:g)};
 }

@@ -10,14 +10,15 @@ import { EliteInsights } from '@/components/elite-insights';
 import { StatTable } from '@/components/stat-table';
 import { useCoaching } from '@/providers/coaching-provider';
 import { useTeams } from '@/providers/team-provider';
-import { statsSource, seasonKey, gameSeason, groupLabels, type StatGroup } from '@/lib/coaching/stat-data';
+import { statsSource, seasonKey, importedGameSeason, groupLabels, type StatGroup } from '@/lib/coaching/stat-data';
 import { formatPlayerName } from '@/lib/coaching/player-display';
 export default function TeamStatsScreen(){const {board}=useCoaching();const {active}=useTeams();return <CoachingScreen title="Team stats" back>{board&&<StatsWorkspace key={active?.id}/>}</CoachingScreen>;}
 function StatsWorkspace(){
  const {board}=useCoaching();
- const [tab,setTab]=useState<'season'|'games'|'players'|'insights'>('season'),[group,setGroup]=useState<StatGroup>('batting'),[year,setYear]=useState(()=>board?seasonKey(board):''),[selectedPlayer,setSelectedPlayer]=useState('');
+ const [tab,setTab]=useState<'season'|'games'|'players'|'insights'>('season'),[group,setGroup]=useState<StatGroup>('batting'),[selectedYear,setYear]=useState(''),[selectedPlayer,setSelectedPlayer]=useState('');
  if(!board)return null;
- const seasons=[...new Set([seasonKey(board),...(board.seasonImports??[]).map(s=>s.season),...board.games.map(gameSeason).filter(Boolean)])].sort().reverse();
+ const seasons=[...new Set([seasonKey(board),...(board.seasonImports??[]).map(s=>s.season),...board.games.map(game=>importedGameSeason(board,game)).filter(Boolean)])].sort().reverse();
+ const year=seasons.includes(selectedYear)?selectedYear:seasonKey(board);
  const source=statsSource(board,year),stats=source.stats;
  return <View style={c.group}>
  <PlanGate compact plan="pro" title="Season history"><Choice label="Stats season" value={year} options={seasons.map(value=>({value,label:value}))} onChange={setYear}/></PlanGate>

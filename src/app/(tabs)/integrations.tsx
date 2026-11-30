@@ -15,14 +15,14 @@ import { useTeams } from '@/providers/team-provider';
 import { openInAppBrowser } from '@/lib/in-app-browser';
 import { applyStatsImport, importGameWithDetails, parseDetailedImport, NEW_PLAYER, REVIEW_PLAYER, type ParsedImport, type ImportRow } from '@/lib/coaching/csv-import';
 import { newGame, POSITIONS, type Game } from '@/lib/coaching/board';
-import { seasonKey, inferEraInnings, suggestedContribution } from '@/lib/coaching/stat-data';
+import { seasonKey, inferEraInnings, suggestedContribution, importedGameSeason, changeGameContribution } from '@/lib/coaching/stat-data';
 import { Toggle } from '@/components/practice-planner-controls';
 export default function ImportsScreen(){const {active}=useTeams();return <CoachingScreen title="Imports"><PlanGate plan="elite" title="Season and game CSV imports"><ImportWorkspace key={active?.id}/></PlanGate></CoachingScreen>;}
 function ImportWorkspace(){
  const {board,commit,writable,busy,error:boardError}=useCoaching();
  const {active}=useTeams();
  const [mode,setMode]=useState<'season'|'game'>('season');
- const [season,setSeason]=useState(()=>board?seasonKey(board):String(new Date().getFullYear()));
+ const [seasonOverride,setSeason]=useState<string|null>(null);
  const [selectedGameId,setGameId]=useState('');
  const [newGameDraft,setNewGameDraft]=useState<Game|null>(null);
  const [editingGame,setEditingGame]=useState(false);
@@ -33,6 +33,10 @@ function ImportWorkspace(){
  if(!board)return null;
  const gameId=board.games.some(game=>game.id===selectedGameId)?selectedGameId:board.activeGameId;
  const selectedGame=board.games.find(game=>game.id===gameId);
+ const selectedStatsSeason=selectedGame?importedGameSeason(board,selectedGame):'';
+ const season=seasonOverride??(mode==='game'?selectedStatsSeason||seasonKey(board):seasonKey(board));
+ const hasSeasonSnapshot=board.seasonImports?.some(snapshot=>snapshot.season===season);
+ const hasSelectedSnapshot=board.seasonImports?.some(snapshot=>snapshot.season===selectedStatsSeason);
  function startNewGame() {
   if (!board) return;
   setNewGameDraft(draft=>draft??{...newGame(selectedGame?.day??1,nextGameNumber(board.games)),opponent:''});
@@ -43,9 +47,12 @@ function ImportWorkspace(){
  function selectExistingGame(id:string) {
   if (!board) return;
   setGameId(id);
+  const game=board.games.find(g=>g.id===id);
+  const destinationSeason=game?importedGameSeason(board,game)||season:season;
+  setSeason(destinationSeason);
   setNewGameDraft(null);
   setEditingGame(false);
-  setContribution(suggestedContribution(board,id,season));
+  setContribution(suggestedContribution(board,id,destinationSeason));
   setConfirmed(false);
  }
  function closePreview() {
@@ -69,7 +76,7 @@ function ImportWorkspace(){
   }
  }catch(e){setError(e instanceof Error?e.message:'Could not read this file.');}finally{setPicking(false);lock.current=false;}}
  async function apply(){if(!hasPlan(active,'elite')||!preview||!confirmed||lock.current)return;lock.current=true;setError('');try{
-  const request={mode,season,gameId,label:preview.name,fingerprint:preview.fingerprint,importedAt:new Date().toISOString(),rows:preview.rows,columns:preview.columns,mergePositions,contribution,eraInnings,gamesPlayed:preview.gamesPlayed};
+  const request={mode,season,gameId,label:preview.name,fingerprint:preview.fingerprint,importedAt:new Date().toISOString(),rows:preview.rows,columns:preview.columns,mergePositions,contribution:hasSeasonSnapshot?contribution:'add',eraInnings,gamesPlayed:preview.gamesPlayed};
   const old=board?.seasonImports?.find(s=>s.season===season);const metadataOnly=mode==='season'&&old?.fingerprint===preview.fingerprint&&old.gamesPlayed===undefined&&preview.gamesPlayed!==undefined;
   const ok=await commit(b=>mode==='game'&&newGameDraft
     ?importGameWithDetails(b,newGameDraft,request,randomUUID)
@@ -80,7 +87,7 @@ function ImportWorkspace(){
  const current=mode==='season'?board.seasonImports?.find(s=>s.season===season):board.games.find(g=>g.id===gameId);
  return <>
  <View style={{backgroundColor:palette.navy,borderRadius:10,padding:20,gap:8,borderBottomWidth:3,borderBottomColor:palette.accent}}><Text style={{color:palette.accent,fontSize:11,fontWeight:'800',letterSpacing:1}}>YOUR NUMBERS. YOUR ADVANTAGE.</Text><Text style={{color:'white',fontSize:23,fontWeight:'800'}}>Bring your stats to the dugout.</Text><Text style={{color:'#BCD0DC',fontSize:13,lineHeight:19}}>Choose a CSV, review your players, then save.</Text></View>
- <View style={{flexDirection:'row',gap:8}}>{(['season','game'] as const).map(value=><Pressable key={value} accessibilityRole="tab" accessibilityState={{selected:mode===value}} disabled={picking||busy} onPress={()=>setMode(value)} style={{flex:1,minWidth:0,height:52,alignItems:'center',justifyContent:'center',borderRadius:8,borderWidth:1,borderColor:mode===value?palette.navy:palette.line,backgroundColor:mode===value?palette.navy:palette.panel}}><Text style={{fontSize:12,fontWeight:'800',color:mode===value?'white':palette.ink}}>{value==='season'?'SEASON CSV':'GAME CSV'}</Text></Pressable>)}</View>
+ <View style={{flexDirection:'row',gap:8}}>{(['season','game'] as const).map(value=><Pressable key={value} accessibilityRole="tab" accessibilityState={{selected:mode===value}} disabled={picking||busy} onPress={()=>{setMode(value);setSeason(null);}} style={{flex:1,minWidth:0,height:52,alignItems:'center',justifyContent:'center',borderRadius:8,borderWidth:1,borderColor:mode===value?palette.navy:palette.line,backgroundColor:mode===value?palette.navy:palette.panel}}><Text style={{fontSize:12,fontWeight:'800',color:mode===value?'white':palette.ink}}>{value==='season'?'SEASON CSV':'GAME CSV'}</Text></Pressable>)}</View>
  <Panel><View style={{padding:18,gap:16,borderTopWidth:3,borderTopColor:palette.accent}}><Field label="Season year" value={season} onChange={setSeason} numeric/>
  {mode==='game'&&<Choice label="Game" value={gameId} options={board.games.map(g=>({value:g.id,label:`${g.label} · ${g.opponent}`}))} onChange={selectExistingGame}/>}
  <Text style={[ui.body,{minHeight:66}]}>{mode==='season'?'Create or match your roster and replace this season’s stats snapshot. Individual game history stays intact.':'Import one game’s stats. New games add to season totals. Re-importing updates that game without adding it twice.'}</Text>
@@ -89,7 +96,12 @@ function ImportWorkspace(){
  </View></Panel><StatusMessage text={error} error/><StatusMessage text={notice}/>
  <ImportHistory/>
  <Section title="Before you import"><Panel><View style={[c.item,{gap:12}]}><Text style={ui.body}>In GameChanger: select your team → Stats → scroll down to Export Stats. Save the CSV to Files, then choose it above.</Text><Text style={c.small}>You must be listed as team staff. For one game, filter the stats before exporting.</Text><Button secondary onPress={()=>{void openInAppBrowser('https://help.gc.com/hc/en-us/articles/360043583651-Exporting-Season-Stats').catch(()=>setError('Could not open the export guide. Please try again.'));}}>HOW TO EXPORT A CSV ↗</Button></View></Panel></Section>
- {current&&<Section title="Current import"><Panel><View style={c.item}><Text style={ui.rowTitle}>{mode==='season'?current.label:board.games.find(g=>g.id===gameId)?.importLabel||'No CSV imported into this game'}</Text><Text style={c.small}>{Object.keys(current.stats).length} player records · {season}</Text></View></Panel></Section>}
+ {current&&<Section title="Current import"><Panel><View style={c.item}><Text style={ui.rowTitle}>{mode==='season'?current.label:board.games.find(g=>g.id===gameId)?.importLabel||'No CSV imported into this game'}</Text><Text style={c.small}>{Object.keys(current.stats).length} player records · {mode==='game'?selectedStatsSeason:season}</Text>
+ {mode==='game'&&selectedGame?.importLabel&&<Choice label="Counts toward season totals"
+   value={suggestedContribution(board,gameId,selectedStatsSeason)}
+   disabled={!writable||!hasSelectedSnapshot}
+   options={[{value:'add',label:'Add this game to season totals'},{value:'included',label:'Already included in the Season CSV'}]}
+   onChange={value=>{void commit(b=>changeGameContribution(b,gameId,value as 'add'|'included'));}} />}</View></Panel></Section>}
  <Text style={c.small}>Independent CSV import. Dugout Pilot is not affiliated with or endorsed by GameChanger. No live sync.</Text>
  <Sheet title={editingGame?'New game from CSV':`Review ${mode} import`} open={!!preview} onClose={()=>{if(!busy&&!lock.current)closePreview();}}>{preview&&(editingGame&&newGameDraft?<>
  <Text style={ui.body}>{selectedGame?.importLabel?'This game already has stats. Enter the details for the new game, or choose an existing game to update.':'Enter the opponent and schedule for this CSV.'}</Text>
@@ -105,7 +117,7 @@ function ImportWorkspace(){
   {newGameDraft&&<Button secondary onPress={()=>setEditingGame(true)}>Edit new game details</Button>}
  </>}
  <Choice label="ERA calculation" value={String(eraInnings)} options={[6,7,9].map(n=>({value:String(n),label:`${n}-inning ERA`}))} onChange={v=>{setEraInnings(Number(v));setConfirmed(false);}}/>
- {mode==='game'&&<><Choice label="Season totals" value={contribution} options={[{value:'add',label:'Add this game to season totals'},{value:'included',label:'Already included in the season CSV'}]} onChange={v=>{setContribution(v as 'add'|'included');setConfirmed(false);}}/><Text style={c.small}>If this game is already part of your season export, choose Already included to prevent double counting.</Text></>}
+ {mode==='game'&&hasSeasonSnapshot&&<><Choice label="Season totals" value={contribution} options={[{value:'add',label:'Add this game to season totals'},{value:'included',label:'Already included in the season CSV'}]} onChange={v=>{setContribution(v as 'add'|'included');setConfirmed(false);}}/><Text style={c.small}>If this game is already part of your season export, choose Already included to prevent double counting.</Text></>}
  <StatusMessage text={error&&(boardError||error)} error/>{preview.warnings.map(w=><Text key={w} style={c.small}>{w}</Text>)}
  {preview.rows.map(row=><View key={row.id} style={[c.item,{gap:10}]}><Text style={ui.rowTitle}>{row.number?`#${row.number} · `:''}{row.name}</Text><Text style={c.small}>{row.matchNote}</Text>
  <Choice label="Roster match" value={row.playerId} disabled={busy} options={[{value:REVIEW_PLAYER,label:'Choose a match'},{value:NEW_PLAYER,label:'Add as new player'},{value:'',label:'Skip this row'},...board.players.map(p=>({value:p.id,label:`${p.number?'#'+p.number+' · ':''}${p.name}`}))]} onChange={playerId=>changeRow(row.id,{playerId})}/>

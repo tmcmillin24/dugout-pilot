@@ -7,12 +7,12 @@ import { Chips, c } from './coaching-ui';
 import { DisplayText } from './sports-type';
 import { StatTable } from './stat-table';
 import type { Board } from '@/lib/coaching/board';
-import { availableColumns, formatStat, gameSeason, groupLabels, inferEraInnings, teamSummary, type StatGroup } from '@/lib/coaching/stat-data';
+import { availableColumns, formatStat, importedGameSeason, groupLabels, inferEraInnings, teamSummary, type StatGroup } from '@/lib/coaching/stat-data';
 import { displayDate } from '@/lib/coaching/calendar';
 import { gameSchedule } from '@/lib/coaching/game-schedule';
 export function GameStatsBrowser({board,year}:{board:Board;year:string}){
  const [selected,setSelected]=useState(''),[group,setGroup]=useState<StatGroup>('batting');
- const games=board.games.filter(g=>gameSeason(g)===year||!gameSeason(g));const game=games.find(g=>g.id===selected);
+ const games=board.games.filter(g=>{const season=importedGameSeason(board,g);return season===year||!season;});const game=games.find(g=>g.id===selected);
  if(!game)return <View style={c.group}><Text style={c.small}>Choose a game to open its box score.</Text>{games.length?<Panel>{games.map((g,i)=>{const count=Object.keys(g.stats).length,schedule=gameSchedule(g);return <Pressable key={g.id} accessibilityRole="button" accessibilityLabel={`Open ${g.label} versus ${g.opponent}`} onPress={()=>{setSelected(g.id);setGroup((Object.keys(groupLabels) as StatGroup[]).find(x=>availableColumns(g.stats,x).length)??'batting');}} style={({pressed})=>[{paddingHorizontal:16,paddingVertical:14,gap:6,borderBottomWidth:i<games.length-1?1:0,borderColor:palette.line,backgroundColor:pressed?'#EAF0F4':palette.panel}]}><View style={c.row}><Text style={[c.small,c.grow,{fontSize:10,fontWeight:'800'}]}>{g.label.toUpperCase()} · {schedule.date?displayDate(schedule.date):'DATE TBD'}</Text><Text style={{fontSize:10,fontWeight:'800',color:count?palette.accent:palette.muted}}>{count?`CSV · ${count} PLAYERS`:'NO BOX SCORE'}</Text></View><View style={c.row}><DisplayText style={{fontSize:24,lineHeight:27,color:palette.ink,flex:1}}>VS {g.opponent.toUpperCase()}</DisplayText><Text style={{fontSize:18,color:palette.muted}}>›</Text></View></Pressable>;})}</Panel>:<EmptyState title="Your game history starts here" description="Schedule a game in Lineups. Imported box scores will appear here." action="OPEN LINEUPS" onPress={()=>router.navigate('/lineups')}/>}</View>;
  const eraInnings=game.eraInnings??inferEraInnings(game.stats),summary=teamSummary(game.stats,eraInnings),hasStats=Object.keys(game.stats).length>0,schedule=gameSchedule(game);
  return <View style={c.group}><Button secondary onPress={()=>setSelected('')}>← ALL GAMES</Button>

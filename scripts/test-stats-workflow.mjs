@@ -79,7 +79,7 @@ const changeCoverage=csv.applyStatsImport(gameImported,{...request,rows:gameRows
 assert.equal(data.statsSource(changeCoverage).stats[ids[0]].batting.H,8);
 const revertCoverage=csv.applyStatsImport(changeCoverage,{...request,rows:gameRows,mode:'game',gameId:gameImported.games[0].id,fingerprint:'game',contribution:'included'},()=>`coverage-${++serial}`);
 assert.equal(data.statsSource(revertCoverage).stats[ids[0]].batting.H,4);
-assert.equal(data.suggestedContribution({...imported,games:[{...imported.games[0],date:'2026-10-29'}]},imported.games[0].id,'2026'),'included');
+assert.equal(data.suggestedContribution({...imported,games:[{...imported.games[0],date:'2026-10-29'}]},imported.games[0].id,'2026'),'add');
 assert.equal(data.suggestedContribution({...imported,games:[{...imported.games[0],date:'2026-11-03'}]},imported.games[0].id,'2026'),'add');
 const futureGame={...reset.games[0],id:'future',date:'2026-11-03',stats:{},importLabel:'',importFingerprint:undefined,statsContribution:undefined};
 const afterReset=csv.applyStatsImport({...reset,games:[...reset.games,futureGame]},{...request,rows:gameRows,mode:'game',gameId:'future',fingerprint:'future-file',contribution:'add'},()=>`new-${++serial}`);
@@ -162,3 +162,26 @@ assert.equal(cleaned.practicePlans[0].attendeeIds.join(),kept);
 assert.ok(rosterBoard.games[0].stats[removed]);
 assert.equal(removeRosterPlayer(cleaned,removed),cleaned);
 console.log('PASS: confirmed partial-name matching preserves roster identity, and player deletion removes only that player’s active records.');
+
+const fiveGames=Array.from({length:5},(_,index)=>({
+ ...model.newGame(1,index+1),date:`2026-10-${20+index}`,
+ statsSeason:'2026',statsContribution:'add',importLabel:`game-${index}.csv`,importedAt:'2026-11-30',
+ stats:{[ids[0]]:{batting:{GP:1,PA:4,AB:3,H:1,R:1,BB:1,HBP:0,SF:0,SO:2},pitching:{IP:1.1,ER:1,BB:1,BF:6},fielding:{TC:3,E:1}}},
+}));
+const fiveBoard={...imported,games:fiveGames,seasonImports:[]};
+const fiveSource=data.statsSource(fiveBoard);
+assert.equal(fiveSource.gamesPlayed,5);
+assert.equal(fiveSource.stats[ids[0]].batting.PA,20);
+assert.equal(data.teamSummary(fiveSource.stats).hits,5);
+const {organizationDevelopment}=load('src/lib/organizations/development.ts');
+assert.equal(organizationDevelopment(fiveBoard).source.stats[ids[0]].pitching.BF,30);
+const baselineAndGames={...fiveBoard,seasonImports:imported.seasonImports};
+assert.equal(data.statsSource(baselineAndGames).additions.length,5);
+const markedIncluded=data.changeGameContribution(baselineAndGames,fiveGames[0].id,'included');
+assert.equal(data.statsSource(markedIncluded).additions.length,4);
+assert.equal(data.statsSource(markedIncluded).includedGames,1);
+assert.equal(data.statsSource(data.changeGameContribution(markedIncluded,fiveGames[0].id,'add')).additions.length,5);
+const oldImport={...fiveGames[0],date:undefined,statsSeason:undefined,statsContribution:undefined};
+assert.equal(data.statsSource({...fiveBoard,games:[oldImport]}).gamesPlayed,1);
+assert.equal(data.statsSource({...fiveBoard,games:[oldImport]},'2025').gamesPlayed,0);
+console.log('PASS: five game imports roll up to team and Director totals, season baseline coverage is editable, and older undated imports stay visible.');

@@ -1,4 +1,3 @@
-import { dateKey } from './calendar';
 import type { Board, Stat } from './board';
 export type StatGroup='batting'|'pitching'|'fielding';
 export type StatColumn={group:StatGroup;key:string;label:string};
@@ -20,20 +19,37 @@ export function inferEraInnings(stats:Record<string,Stat>):number|undefined {
 }
 export function suggestedContribution(board:Board,gameId:string,season:string):'add'|'included' {
  const snapshot=board.seasonImports?.find(s=>s.season===season),game=board.games.find(g=>g.id===gameId);
- if(!snapshot||!game)return 'add';if(game.statsContribution)return game.statsContribution;
- if(snapshot.coveredGameIds?.includes(gameId)||(game.importLabel&&(!game.importedAt||game.importedAt<=snapshot.importedAt))||(game.date&&/^\d{4}-\d{2}-\d{2}$/.test(game.date)&&game.date<=dateKey(new Date(snapshot.importedAt))))return 'included';return 'add';
+ if(!snapshot||!game||importedGameSeason(board,game)!==season)return 'add';
+ if(game.statsContribution)return game.statsContribution;
+ if(snapshot.coveredGameIds?.includes(gameId)||(game.importLabel&&(!game.importedAt||game.importedAt<=snapshot.importedAt)))return 'included';
+ return 'add';
 }
+
+/** Older imports may have neither an explicit stats season nor a scheduled date. */
+export function importedGameSeason(board:Board,game:Board['games'][number]):string {
+ return gameSeason(game)||(game.importLabel?seasonKey(board):'');
+}
+
+export function changeGameContribution(board:Board,gameId:string,contribution:'add'|'included'):Board {
+ const game=board.games.find(g=>g.id===gameId&&g.importLabel);
+ if(!game)throw new Error('This game import is no longer available.');
+ const season=importedGameSeason(board,game);
+ if(!board.seasonImports?.some(snapshot=>snapshot.season===season))throw new Error('This season has no Season CSV. All imported games already count.');
+ return {...board,games:board.games.map(g=>g.id===gameId?{...g,statsSeason:season,statsContribution:contribution}:g)};
+}
+
 export function statsSource(board:Board,season=seasonKey(board)) {
  const snapshot=board.seasonImports?.find(s=>s.season===season);
- const games=board.games.filter(g=>g.importLabel&&Object.keys(g.stats).length&&gameSeason(g)===season);
- const additions=snapshot?games.filter(g=>g.statsContribution==='add'||(g.statsContribution!=='included'&&!(snapshot.coveredGameIds??[]).includes(g.id)&&!!g.importedAt&&g.importedAt>snapshot.importedAt)):games;
+ const games=board.games.filter(g=>g.importLabel&&Object.keys(g.stats).length&&importedGameSeason(board,g)===season);
+ const additions=snapshot?games.filter(g=>suggestedContribution(board,g.id,season)==='add'):games;
  const eraInnings=snapshot?.eraInnings??(snapshot?inferEraInnings(snapshot.stats):undefined)??games.find(g=>g.eraInnings)?.eraInnings??inferEraInnings(Object.fromEntries(games.flatMap(g=>Object.entries(g.stats).map(([id,s])=>[g.id+id,s]))));
  const ids=[...new Set([...(snapshot?Object.keys(snapshot.stats):[]),...additions.flatMap(g=>Object.keys(g.stats))])];
  const stats=Object.fromEntries(ids.map(id=>[id,aggregateStats([...(snapshot?.stats[id]?[snapshot.stats[id]]:[]),...additions.flatMap(g=>g.stats[id]?[g.stats[id]]:[])],eraInnings)]));
  const reported=snapshot?.gamesPlayed;
+ const includedGames=snapshot?games.length-additions.length:0;
  const knownGP=snapshot?Math.max(0,...Object.values(snapshot.stats).map(s=>statValue(s,'batting','GP')??0)):0;
  const gamesPlayed=snapshot?(reported??(knownGP||undefined)):games.length;
- return {snapshot,games,additions,eraInnings,gamesPlayed:gamesPlayed===undefined?undefined:gamesPlayed+(snapshot?additions.length:0),gamesPlayedExact:!snapshot||reported!==undefined,label:snapshot?`Season CSV${additions.length?` + ${additions.length} added ${additions.length===1?'game':'games'}`:''} · ${season}`:`${games.length} imported games · ${season}`,stats};
+ return {snapshot,games,additions,includedGames,eraInnings,gamesPlayed:gamesPlayed===undefined?undefined:gamesPlayed+(snapshot?additions.length:0),gamesPlayedExact:!snapshot||reported!==undefined,label:snapshot?`Season CSV${additions.length?` + ${additions.length} added ${additions.length===1?'game':'games'}`:''} · ${season}${includedGames?` · ${includedGames} already included`:''}`:`${games.length} imported ${games.length===1?'game':'games'} · ${season}`,stats};
 }
 export function teamSummary(stats:Record<string,Stat>,eraInnings?:number) {
  const rows=Object.values(stats);

@@ -9,7 +9,7 @@ import { ResponsiveColumns } from '@/components/responsive-columns';
 import { listOrganizations, listOrganizationTeams, organizationTeamStats, rotateOrganizationCode, disconnectTeamOrganization, type Organization, type OrganizationTeam } from '@/lib/organizations';
 import { organizationDevelopment } from '@/lib/organizations/development';
 import type { Board } from '@/lib/coaching/board';
-import { availableColumns, formatStat, seasonKey, statValue, teamSummary, type StatGroup } from '@/lib/coaching/stat-data';
+import { availableColumns, formatStat, importedGameSeason, seasonKey, statValue, teamSummary, type StatGroup } from '@/lib/coaching/stat-data';
 import { teamError } from '@/lib/teams';
 import { formatPlayerName } from '@/lib/coaching/player-display';
 
@@ -41,7 +41,7 @@ export default function DirectorScreen(){
  async function disconnect(){if(!selected||lock.current)return;lock.current=true;setBusy(true);try{await disconnectTeamOrganization(selected);setSelected('');setBoard(null);await refresh();}catch(e){setError(teamError(e));}finally{lock.current=false;setBusy(false);}}
  const team=teams.find(t=>t.team_id===selected);
  const report=useMemo(()=>board?organizationDevelopment(board,season||seasonKey(board),category):null,[board,season,category]);
- const seasons=board?[...new Set([seasonKey(board),...(board.seasonImports??[]).map(s=>s.season),...board.games.map(g=>g.statsSeason||g.date?.match(/\b\d{4}\b/)?.[0]||'')].filter(Boolean))].sort().reverse():[];
+ const seasons=board?[...new Set([seasonKey(board),...(board.seasonImports??[]).map(s=>s.season),...board.games.map(g=>importedGameSeason(board,g))].filter(Boolean))].sort().reverse():[];
  const player=report?.rows.find(r=>r.player.id===playerId);
  const filtered=teams.filter(t=>`${t.name} ${t.age} ${t.sport} ${sportLabel(t.sport)}`.toLowerCase().includes(query.toLowerCase()));
  return <Screen title={org?.name??'Director dashboard'} subtitle="Organization development center" back scrollRef={screenScroll} onRefresh={async()=>{await refresh();setStatsVersion(value=>value+1);}}>
