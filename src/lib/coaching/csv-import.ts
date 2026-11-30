@@ -53,7 +53,7 @@ export function parseDetailedImport(text:string,players:Player[]):ParsedImport {
   const number=get('number','no','jersey','jerseynumber');
   if(name.length>100||number.length>8)throw new Error('A player name or jersey number is too long. Check the export.');
   const stats:Stat={batting:{},pitching:{},fielding:{}};
-  for(const col of columnIndex){const value=raw[col.index]?.trim();if(!value||value==='-'||value==='—')continue;
+  for(const col of columnIndex){const value=raw[col.index]?.trim();if(!value||value==='-'||value==='—'||value.toUpperCase()==='N/A')continue;
    const n=Number(value.replace(/%$/,''));if(!Number.isFinite(n)||Math.abs(n)>1000000||(n<0&&!(col.group==='pitching'&&col.key==='FIP')))throw new Error(`Invalid ${col.key} for ${name}. Check the CSV.`);
    if((col.group==='pitching'&&col.key==='IP')||(col.group==='fielding'&&['INN','P','C','1B','2B','3B','SS','LF','CF','RF','SF','TOTAL'].includes(col.key))){if(inningsOuts(n)===null)throw new Error(`Invalid innings for ${name}: ${value}. Use baseball innings such as 2.1 or 2.2.`);}
    if(isCountingStat(col.group,col.key)&&!Number.isInteger(n))throw new Error(`Use whole counts for ${col.key} (${name}).`);
