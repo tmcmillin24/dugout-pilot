@@ -21,6 +21,8 @@ const metricLabels: Record<StatGroup, Record<string, string>> = {
     FPCT: 'Fielding percentage', TC: 'Total chances', PO: 'Putouts', A: 'Assists', E: 'Errors', DP: 'Double plays',
   },
 };
+const pitchingActivity = ['IP', 'BF', 'GP', '#P'];
+
 const lowerFirst = new Set(['ERA', 'WHIP', 'BAA', 'E']);
 
 export function DirectorTeamStats({ players, stats, onPlayer }: {
@@ -33,20 +35,26 @@ export function DirectorTeamStats({ players, stats, onPlayer }: {
   const [metric, setMetric] = useState('');
   const [reverse, setReverse] = useState(false);
   const labels = metricLabels[group];
+  const rankedPlayers = useMemo(() => group === 'pitching'
+    ? players.filter(player => pitchingActivity.some(key => (statValue(stats[player.id], 'pitching', key) ?? 0) > 0))
+    : players, [group, players, stats]);
   const keys = useMemo(() => {
-    const available = new Set(availableColumns(stats, group));
+    const groupStats = group === 'pitching'
+      ? Object.fromEntries(rankedPlayers.map(player => [player.id, stats[player.id]]))
+      : stats;
+    const available = new Set(availableColumns(groupStats, group));
     return [...Object.keys(labels).filter(key => available.delete(key)), ...Array.from(available).sort()];
-  }, [stats, group, labels]);
+  }, [stats, group, labels, rankedPlayers]);
   const selected = keys.includes(metric) ? metric : keys[0];
   const ascending = lowerFirst.has(selected) !== reverse;
-  const rows = useMemo(() => open && selected ? players
+  const rows = useMemo(() => open && selected ? rankedPlayers
     .map(player => ({ player, value: statValue(stats[player.id], group, selected) }))
     .sort((a, b) => {
       if (a.value === undefined && b.value !== undefined) return 1;
       if (b.value === undefined && a.value !== undefined) return -1;
       return (ascending ? 1 : -1) * ((a.value ?? 0) - (b.value ?? 0))
         || a.player.name.localeCompare(b.player.name) || a.player.id.localeCompare(b.player.id);
-    }) : [], [open, selected, players, stats, group, ascending]);
+    }) : [], [open, selected, rankedPlayers, stats, group, ascending]);
 
   return <Section title="Team player stats">
     <Button secondary onPress={() => setOpen(value => !value)}>{open ? 'Hide team player stats' : 'View team player stats'}</Button>
@@ -58,7 +66,7 @@ export function DirectorTeamStats({ players, stats, onPlayer }: {
           value: key, label: labels[key] ? `${labels[key]} (${key})` : key,
         }))} onChange={value => { setMetric(value); setReverse(false); }} />
         <View style={c.row}>
-          <Text style={[c.small, c.grow]}>{rows.filter(row => row.value !== undefined).length} of {players.length} players have this stat</Text>
+          <Text style={[c.small, c.grow]}>{rows.filter(row => row.value !== undefined).length} of {rankedPlayers.length} {group === 'pitching' ? 'pitchers' : 'players'} have this stat</Text>
           <Button secondary onPress={() => setReverse(value => !value)}>{ascending ? 'Lowest first ↑' : 'Highest first ↓'}</Button>
         </View>
         <Panel>
