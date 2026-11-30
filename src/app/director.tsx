@@ -1,3 +1,4 @@
+import * as Clipboard from 'expo-clipboard';
 import { sportNames } from '@/lib/coaching/rules-context';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { AppState, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
@@ -17,6 +18,7 @@ export default function DirectorScreen(){
  const {id}=useLocalSearchParams<{id:string}>();
  const [org,setOrg]=useState<Organization|null>(null),[teams,setTeams]=useState<OrganizationTeam[]>([]),[selected,setSelected]=useState(''),[board,setBoard]=useState<Board|null>(null);
  const [page,setPage]=useState(0),[more,setMore]=useState(false),[query,setQuery]=useState(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[statsLoading,setStatsLoading]=useState(false),[error,setError]=useState(''),[statsError,setStatsError]=useState('');
+ const [copyResult,setCopyResult]=useState<{ code:string; copied:boolean }|null>(null);
  const [statsVersion,setStatsVersion]=useState(0);
  const [season,setSeason]=useState(''),[category,setCategory]=useState<StatGroup|'all'>('all'),[playerId,setPlayerId]=useState('');
  const epoch=useRef(0),lock=useRef(false),screenScroll=useRef<ComponentRef<typeof ScrollView>>(null);
@@ -27,6 +29,14 @@ export default function DirectorScreen(){
  const loadStats=useCallback(async()=>{if(!selected)return;try{const value=await organizationTeamStats(id,selected);return {value};}catch(e){return {error:teamError(e)};}},[id,selected]);
  useEffect(()=>{let live=true;let request=0;async function load(){const token=++request;const result=await loadStats();if(!live||token!==request)return;if(result){setBoard(result.value??null);setStatsError(result.error??'');}setStatsLoading(false);}void load();const timer=setInterval(()=>{if(AppState.currentState==='active')void load();},30000);const sub=AppState.addEventListener('change',s=>{if(s==='active')void load();});return()=>{live=false;clearInterval(timer);sub.remove();};},[loadStats,statsVersion]);
  async function nextPage(){if(lock.current)return;lock.current=true;setBusy(true);try{const rows=await listOrganizationTeams(id,page+1);setTeams(previous=>[...previous,...rows.filter(t=>!previous.some(p=>p.team_id===t.team_id))]);setPage(page+1);setMore(rows.length===50);}catch(e){setError(teamError(e));}finally{lock.current=false;setBusy(false);}}
+ async function copyCode(code:string) {
+  try {
+   const copied=await Clipboard.setStringAsync(code);
+   setCopyResult({code,copied});
+  } catch {
+   setCopyResult({code,copied:false});
+  }
+ }
  async function rotate(){if(lock.current)return;lock.current=true;setBusy(true);try{const code=await rotateOrganizationCode(id);setOrg(previous=>previous?{...previous,join_code:code}:previous);setError('');}catch(e){setError(teamError(e));}finally{lock.current=false;setBusy(false);}}
  async function disconnect(){if(!selected||lock.current)return;lock.current=true;setBusy(true);try{await disconnectTeamOrganization(selected);setSelected('');setBoard(null);await refresh();}catch(e){setError(teamError(e));}finally{lock.current=false;setBusy(false);}}
  const team=teams.find(t=>t.team_id===selected);
@@ -36,7 +46,9 @@ export default function DirectorScreen(){
  const filtered=teams.filter(t=>`${t.name} ${t.age} ${t.sport} ${sportLabel(t.sport)}`.toLowerCase().includes(query.toLowerCase()));
  return <Screen title={org?.name??'Director dashboard'} subtitle="Organization development center" back scrollRef={screenScroll} onRefresh={async()=>{await refresh();setStatsVersion(value=>value+1);}}>
   <StatusMessage text={error} error/>{loading?<Loading/>:!org?<Button secondary onPress={()=>{void refresh();}}>Retry dashboard</Button>:<>
-  {!selected&&<Panel accent="orange"><View style={[ui.inset,{backgroundColor:palette.navy}]}><Text style={[ui.label,{color:'#B6CFDE'}]}>ORGANIZATION TEAM CODE</Text><Text selectable style={{fontSize:18,fontWeight:'800',letterSpacing:1,color:palette.white}}>{org.join_code.match(/.{1,4}/g)?.join('-')??org.join_code}</Text><Text style={{color:'#B6CFDE',lineHeight:20}}>Coaches enter this code when creating a team or in Team details → Organization.</Text><Button secondary disabled={busy} onPress={()=>{void rotate();}}>Generate replacement code</Button><Text style={{color:'#B6CFDE',fontSize:12}}>Replacing the code keeps connected teams in place.</Text></View></Panel>}
+  {!selected&&<Panel accent="orange"><View style={[ui.inset,{backgroundColor:palette.navy}]}><Text style={[ui.label,{color:'#B6CFDE'}]}>ORGANIZATION TEAM CODE</Text><Text selectable style={{fontSize:18,fontWeight:'800',letterSpacing:1,color:palette.white}}>{org.join_code.match(/.{1,4}/g)?.join('-')??org.join_code}</Text><Button secondary disabled={busy} onPress={()=>{void copyCode(org.join_code);}}>Copy code</Button>
+   {copyResult?.code===org.join_code&&<Text accessibilityLiveRegion="polite" style={{color:'#B6CFDE'}}>{copyResult.copied?'Code copied.':'Could not copy. You can select and copy the code above.'}</Text>}
+   <Text style={{color:'#B6CFDE',lineHeight:20}}>Coaches enter this code when creating a team or in Team details → Organization.</Text><Button secondary disabled={busy} onPress={()=>{void rotate();}}>Generate replacement code</Button><Text style={{color:'#B6CFDE',fontSize:12}}>Replacing the code keeps connected teams in place.</Text></View></Panel>}
   {!selected&&<Section title={`Connected teams · ${teams.length}${more?'+':''}`}><TextInput accessibilityLabel="Search organization teams" style={ui.input} placeholder="Search team, age group or sport" placeholderTextColor={palette.muted} value={query} onChangeText={setQuery}/>
    <View style={{flexDirection:'row',flexWrap:'wrap',gap:12}}>{filtered.map(t=><Panel key={t.team_id} style={{width:width>=900?'48.5%':'100%'}} accent={selected===t.team_id?'orange':undefined}><MenuRow icon="teams" title={t.name} description={`${t.age||'Age not set'} · ${sportLabel(t.sport)} · ${t.player_count} players\n${t.last_import?'Last import '+new Date(t.last_import).toLocaleDateString():'No CSV imported'}`} last onPress={()=>{screenScroll.current?.scrollTo({y:0,animated:false});setSelected(t.team_id);setStatsLoading(true);setBoard(null);setSeason('');setPlayerId('');setStatsError('');}}/></Panel>)}</View>
    {!teams.length&&<Text style={ui.body}>No connected teams yet. Share your organization code with the team owners. Existing CSV data appears as soon as a team connects.</Text>}{!filtered.length&&!!teams.length&&<Text style={ui.body}>No matching teams.</Text>}{more&&<Button secondary disabled={busy} onPress={()=>{void nextPage();}}>Load more teams</Button>}
