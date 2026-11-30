@@ -30,7 +30,6 @@ export function DirectorTeamStats({ players, stats, onPlayer }: {
   stats: Record<string, Stat>;
   onPlayer: (id: string, group: StatGroup) => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [group, setGroup] = useState<StatGroup>('batting');
   const [metric, setMetric] = useState('');
   const [reverse, setReverse] = useState(false);
@@ -47,18 +46,16 @@ export function DirectorTeamStats({ players, stats, onPlayer }: {
   }, [stats, group, labels, rankedPlayers]);
   const selected = keys.includes(metric) ? metric : keys[0];
   const ascending = lowerFirst.has(selected) !== reverse;
-  const rows = useMemo(() => open && selected ? rankedPlayers
+  const rows = useMemo(() => selected ? rankedPlayers
     .map(player => ({ player, value: statValue(stats[player.id], group, selected) }))
     .sort((a, b) => {
       if (a.value === undefined && b.value !== undefined) return 1;
       if (b.value === undefined && a.value !== undefined) return -1;
       return (ascending ? 1 : -1) * ((a.value ?? 0) - (b.value ?? 0))
         || a.player.name.localeCompare(b.player.name) || a.player.id.localeCompare(b.player.id);
-    }) : [], [open, selected, rankedPlayers, stats, group, ascending]);
+    }) : [], [selected, rankedPlayers, stats, group, ascending]);
 
   return <Section title="Team player stats">
-    <Button secondary onPress={() => setOpen(value => !value)}>{open ? 'Hide team player stats' : 'View team player stats'}</Button>
-    {open && <>
       <Chips values={groups.map(value => ({ value, label: groupLabels[value] }))} selected={group}
         onSelect={value => { setGroup(value); setMetric(''); setReverse(false); }} />
       {selected ? <>
@@ -85,7 +82,6 @@ export function DirectorTeamStats({ players, stats, onPlayer }: {
           </Pressable>)}
         </Panel>
       </> : <Text style={ui.body}>No {group} stats are recorded for this season.</Text>}
-    </>}
   </Section>;
 }
 

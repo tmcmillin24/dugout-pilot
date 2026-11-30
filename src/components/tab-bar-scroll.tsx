@@ -1,33 +1,26 @@
 import { useFocusEffect } from 'expo-router';
-import { createContext, useCallback, useContext, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { ScrollViewProps } from 'react-native';
-
-export const TabBarScrollContext = createContext<{
-  hidden: boolean;
-  barHeight: number;
-  setHidden: (hidden: boolean) => void;
-} | null>(null);
 
 const revealAtTop = 12;
 const directionThreshold = 16;
 
-export function useTabBarScroll(enabled: boolean, onScroll: ScrollViewProps['onScroll']) {
-  const tabs = useContext(TabBarScrollContext);
-  const setHidden = tabs?.setHidden;
+export function useTabBarScroll(enabled: boolean, barHeight: number, onScroll: ScrollViewProps['onScroll']) {
+  const [hidden, setHidden] = useState(false);
   const focused = useRef(false);
   const movement = useRef({ offset: 0, viewport: 0, travel: 0, hidden: false });
 
   useFocusEffect(useCallback(() => {
-    if (!setHidden || !enabled) return;
+    if (!enabled) return;
     focused.current = true;
     movement.current = { offset: 0, viewport: 0, travel: 0, hidden: false };
     setHidden(false);
     return () => { focused.current = false; };
-  }, [enabled, setHidden]));
+  }, [enabled]));
 
   const handleScroll: NonNullable<ScrollViewProps['onScroll']> = event => {
     onScroll?.(event);
-    if (!focused.current || !enabled || !tabs) return;
+    if (!focused.current || !enabled) return;
 
     const { contentOffset, contentSize, layoutMeasurement, contentInset } = event.nativeEvent;
     const viewport = layoutMeasurement.height;
@@ -46,12 +39,12 @@ export function useTabBarScroll(enabled: boolean, onScroll: ScrollViewProps['onS
       current.travel = 0;
       if (current.hidden) {
         current.hidden = false;
-        tabs.setHidden(false);
+        setHidden(false);
       }
       return;
     }
     // A short page would stop scrolling as soon as the bar disappears.
-    if (resized || delta === 0 || (!current.hidden && range <= tabs.barHeight + directionThreshold * 2)) return;
+    if (resized || delta === 0 || (!current.hidden && range <= barHeight + directionThreshold * 2)) return;
 
     current.travel = Math.sign(delta) === Math.sign(current.travel) ? current.travel + delta : delta;
     if (Math.abs(current.travel) < directionThreshold) return;
@@ -59,9 +52,9 @@ export function useTabBarScroll(enabled: boolean, onScroll: ScrollViewProps['onS
     current.travel = 0;
     if (hide !== current.hidden) {
       current.hidden = hide;
-      tabs.setHidden(hide);
+      setHidden(hide);
     }
   };
 
-  return { onScroll: setHidden && enabled ? handleScroll : onScroll, hidden: enabled && tabs?.hidden === true };
+  return { onScroll: enabled ? handleScroll : onScroll, hidden };
 }

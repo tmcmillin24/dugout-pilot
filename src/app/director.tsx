@@ -1,10 +1,11 @@
+import { DisplayText } from '@/components/sports-type';
 import { DirectorTeamStats } from '@/components/director-team-stats';
 import * as Clipboard from 'expo-clipboard';
 import { sportNames } from '@/lib/coaching/rules-context';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { AppState, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Button, Loading, MenuRow, Panel, Screen, Section, StatusMessage, palette, ui } from '@/components/app-ui';
+import { Button, Icon, Loading, MenuRow, Panel, Screen, Section, StatusMessage, palette, ui } from '@/components/app-ui';
 import { DirectorPlayerProfile } from '@/components/director-player-profile';
 import { Choice, Sheet, c } from '@/components/coaching-ui';
 import { ResponsiveColumns } from '@/components/responsive-columns';
@@ -23,6 +24,7 @@ export default function DirectorScreen(){
  const [copyResult,setCopyResult]=useState<{ code:string; copied:boolean }|null>(null);
  const [statsVersion,setStatsVersion]=useState(0);
  const [season,setSeason]=useState(''),[category,setCategory]=useState<StatGroup|'all'>('all'),[playerId,setPlayerId]=useState('');
+ const [teamTab,setTeamTab]=useState<'overview'|'stats'>('overview');
  const [profileArea,setProfileArea]=useState<StatGroup>('batting');
  const [playerSheetOpen,setPlayerSheetOpen]=useState(false);
  const playerScroll=useRef<ComponentRef<typeof ScrollView>>(null);
@@ -72,13 +74,24 @@ export default function DirectorScreen(){
  const seasons=board?[...new Set([seasonKey(board),...(board.seasonImports??[]).map(s=>s.season),...board.games.map(g=>importedGameSeason(board,g))].filter(Boolean))].sort().reverse():[];
  const player=report?.rows.find(r=>r.player.id===playerId);
  const filtered=teams.filter(t=>`${t.name} ${t.age} ${t.sport} ${sportLabel(t.sport)}`.toLowerCase().includes(query.toLowerCase()));
- return <Screen title={org?.name??'Director dashboard'} subtitle="Organization development center" back scrollRef={screenScroll} onRefresh={async()=>{await refresh();setStatsVersion(value=>value+1);}}>
+ return <Screen title={org?.name??'Director dashboard'} subtitle="Director dashboard" back scrollRef={screenScroll} onRefresh={async()=>{await refresh();setStatsVersion(value=>value+1);}}>
   <StatusMessage text={error} error/>{loading?<Loading/>:!org?<Button secondary onPress={()=>{void refresh();}}>Retry dashboard</Button>:<>
-  {!selected&&<Panel accent="orange"><View style={[ui.inset,{backgroundColor:palette.navy}]}><Text style={[ui.label,{color:'#B6CFDE'}]}>ORGANIZATION TEAM CODE</Text><Text selectable style={{fontSize:18,fontWeight:'800',letterSpacing:1,color:palette.white}}>{org.join_code.match(/.{1,4}/g)?.join('-')??org.join_code}</Text><Button secondary disabled={busy} onPress={()=>{void copyCode(org.join_code);}}>Copy code</Button>
-   {copyResult?.code===org.join_code&&<Text accessibilityLiveRegion="polite" style={{color:'#B6CFDE'}}>{copyResult.copied?'Code copied.':'Could not copy. You can select and copy the code above.'}</Text>}
-   <Text style={{color:'#B6CFDE',lineHeight:20}}>Coaches enter this code when creating a team or in Team details → Organization.</Text><Button secondary disabled={busy} onPress={()=>{void rotate();}}>Generate replacement code</Button><Text style={{color:'#B6CFDE',fontSize:12}}>Replacing the code keeps connected teams in place.</Text></View></Panel>}
+  {!selected&&<View style={styles.hero}>
+   <Text style={styles.heroLabel}>ORGANIZATION TEAM CODE</Text>
+   <View style={styles.codeRow}>
+    <Text selectable style={styles.code}>{org.join_code.match(/.{1,4}/g)?.join('-')??org.join_code}</Text>
+    <Pressable accessibilityRole="button" disabled={busy} style={styles.copy} onPress={()=>{void copyCode(org.join_code);}}>
+     <Text style={ui.rowTitle}>{copyResult?.code===org.join_code&&copyResult.copied?'Copied':'Copy code'}</Text>
+    </Pressable>
+   </View>
+   <Text style={styles.heroMeta}>Coaches enter this code in Team Details to connect their team.</Text>
+   {copyResult?.code===org.join_code&&!copyResult.copied&&<Text accessibilityLiveRegion="polite" style={styles.heroMeta}>Select the code above to copy it.</Text>}
+   <Pressable accessibilityRole="button" disabled={busy} style={styles.rotate} onPress={()=>{void rotate();}}>
+    <Text style={styles.heroMeta}>Generate replacement code</Text>
+   </Pressable>
+  </View>}
   {!selected&&<Section title={`Connected teams · ${teams.length}${more?'+':''}`}><TextInput accessibilityLabel="Search organization teams" style={ui.input} placeholder="Search team, age group or sport" placeholderTextColor={palette.muted} value={query} onChangeText={setQuery}/>
-   <View style={{flexDirection:'row',flexWrap:'wrap',gap:12}}>{filtered.map(t=><Panel key={t.team_id} style={{width:width>=900?'48.5%':'100%'}} accent={selected===t.team_id?'orange':undefined}><MenuRow icon="teams" title={t.name} description={`${t.age||'Age not set'} · ${sportLabel(t.sport)} · ${t.player_count} players\n${t.last_import?'Last import '+new Date(t.last_import).toLocaleDateString():'No CSV imported'}`} last onPress={()=>{screenScroll.current?.scrollTo({y:0,animated:false});setSelected(t.team_id);setStatsLoading(true);setBoard(null);setSeason('');setPlayerId('');setStatsError('');}}/></Panel>)}</View>
+   <View style={{flexDirection:'row',flexWrap:'wrap',gap:12}}>{filtered.map(t=><Panel key={t.team_id} style={{width:width>=900?'48.5%':'100%'}} accent={selected===t.team_id?'orange':undefined}><MenuRow icon="teams" title={t.name} description={`${t.age||'Age not set'} · ${sportLabel(t.sport)} · ${t.player_count} players\n${t.last_import?'Last import '+new Date(t.last_import).toLocaleDateString():'No CSV imported'}`} last onPress={()=>{screenScroll.current?.scrollTo({y:0,animated:false});setSelected(t.team_id);setStatsLoading(true);setBoard(null);setSeason('');setPlayerId('');setCategory('all');setTeamTab('overview');setStatsError('');}}/></Panel>)}</View>
    {!teams.length&&<Text style={ui.body}>No connected teams yet. Share your organization code with the team owners. Existing CSV data appears as soon as a team connects.</Text>}{!filtered.length&&!!teams.length&&<Text style={ui.body}>No matching teams.</Text>}{more&&<Button secondary disabled={busy} onPress={()=>{void nextPage();}}>Load more teams</Button>}
   </Section>}
   {!selected&&<>
@@ -93,23 +106,51 @@ export default function DirectorScreen(){
     <Button secondary disabled={busy} onPress={()=>setConfirmDelete(false)}>Cancel</Button>
    </Sheet>
   </>}
-  {!!selected&&<Section title={team?.name??'Team development'}><Button secondary onPress={()=>{setSelected('');setBoard(null);setPlayerId('');}}>← All connected teams</Button><StatusMessage text={statsError} error/>{statsLoading&&!board?<Loading/>:statsError?<Button secondary onPress={()=>{setSelected('');}}>Choose team again</Button>:!board?<Text style={ui.body}>This team has not saved its roster or imported stats yet.</Text>:report&&<>
-   <ResponsiveColumns minimum={230}><Choice label="Season" value={season||seasonKey(board)} options={seasons.map(s=>({value:s,label:s}))} onChange={value=>{setSeason(value);setPlayerId('');}}/><Choice label="Development area" value={category} options={[{value:'all',label:'All areas'},{value:'batting',label:'Batting'},{value:'pitching',label:'Pitching'},{value:'fielding',label:'Fielding'}]} onChange={value=>setCategory(value as StatGroup|'all')}/></ResponsiveColumns>
-   <Text style={ui.body}>{report.source.label} · {report.rows.length} roster players</Text>
-   <Totals source={report.source}/>
-   <DirectorTeamStats key={`${selected}:${report.season}`} players={board.players} stats={report.source.stats} onPlayer={openPlayer}/>
-   <Section title="Development opportunities">
-    {report.areas.map(({area,signals,hasEnoughData})=><View key={area} style={{gap:8}}>
-     <Text style={ui.heading}>{groupLabels[area]}</Text>
-     {signals.length?signals.map(({player,focus})=><Panel key={player.id} accent={focus.status==='recommended'?'orange':'navy'}>
-      <MenuRow icon="teams" title={player.name}
-       description={`${focus.status==='recommended'?'Recommended':'Worth watching'} · ${focus.title}\n${focus.evidence}\n${focus.drill}`}
-       last onPress={()=>openPlayer(player.id,area)}/>
-     </Panel>):<Panel><View style={ui.inset}>
-      <Text style={ui.body}>{hasEnoughData?'No clear opportunity yet.':'Not enough data.'}</Text>
-     </View></Panel>}
-    </View>)}
-   </Section>
+  {!!selected&&<View style={styles.workspace}>
+   <Pressable accessibilityRole="button" onPress={()=>{setSelected('');setBoard(null);closePlayerSheet();}} style={styles.back}>
+    <Icon name="back" size={15} color={palette.ink}/><Text style={ui.rowTitle}>All connected teams</Text>
+   </Pressable>
+   <StatusMessage text={statsError} error/>
+   {statsLoading&&!board?<Loading/>:statsError?<Button secondary onPress={()=>{setSelected('');}}>Choose team again</Button>:!board?<Text style={ui.body}>This team has not saved its roster or imported stats yet.</Text>:report&&<>
+    <View style={styles.hero}>
+     <Text style={styles.heroLabel}>{[team?.age,team?.sport&&sportLabel(team.sport)].filter(Boolean).join(' · ') || 'TEAM OVERVIEW'}</Text>
+     <DisplayText style={styles.teamName}>{team?.name ?? 'Team development'}</DisplayText>
+     <Text style={styles.heroMeta}>{report.source.label} · {report.rows.length} roster players</Text>
+     <Totals source={report.source}/>
+    </View>
+    <View accessibilityRole="tablist" style={styles.tabs}>
+     {(['overview','stats'] as const).map(tab=><Pressable key={tab} accessibilityRole="tab"
+      accessibilityState={{selected:teamTab===tab}} style={[styles.tab,teamTab===tab&&styles.activeTab]} onPress={()=>setTeamTab(tab)}>
+      <Text style={[ui.rowTitle,teamTab===tab&&styles.activeTabText]}>{tab==='overview'?'Development':'Player rankings'}</Text>
+     </Pressable>)}
+    </View>
+    <ResponsiveColumns minimum={230} gap={12}>
+     <Choice label="Stats season" value={report.season} options={seasons.map(value=>({value,label:value}))}
+      onChange={value=>{setSeason(value);closePlayerSheet();}}/>
+     {teamTab==='overview'&&<Choice label="Development area" value={category}
+      options={[{value:'all',label:'All areas'},{value:'batting',label:'Batting'},{value:'pitching',label:'Pitching'},{value:'fielding',label:'Fielding'}]}
+      onChange={value=>setCategory(value as StatGroup|'all')}/>}
+    </ResponsiveColumns>
+    {teamTab==='stats'?<DirectorTeamStats key={`${selected}:${report.season}`} players={board.players} stats={report.source.stats} onPlayer={openPlayer}/>:<>
+     <Section title="Development opportunities">
+      <ResponsiveColumns minimum={240} gap={14} stretch>
+       {report.areas.map(({area,signals,hasEnoughData})=><Panel key={area} style={styles.area}>
+        <View style={styles.areaHeader}>
+         <Text style={ui.heading}>{groupLabels[area]}</Text>
+         <Text style={ui.label}>{signals.length || '—'}</Text>
+        </View>
+        {signals.length?signals.map(({player,focus})=><Pressable key={player.id} accessibilityRole="button"
+         onPress={()=>openPlayer(player.id,area)} style={({pressed})=>[styles.signal,pressed&&ui.dim]}>
+         <Text style={[styles.signalLabel,focus.status==='recommended'&&styles.recommended]}>{focus.status==='recommended'?'RECOMMENDED':'WORTH WATCHING'}</Text>
+         <View style={styles.signalTitle}><Text style={[ui.rowTitle,ui.flex]}>{player.name}</Text><Icon name="arrow" size={14}/></View>
+         <Text style={ui.heading}>{focus.title}</Text>
+         <Text style={ui.label}>{focus.evidence}</Text>
+         <Text style={ui.body}>{focus.drill}</Text>
+        </Pressable>):<Text style={styles.areaEmpty}>{hasEnoughData?'No clear opportunity yet.':'Not enough data.'}</Text>}
+       </Panel>)}
+      </ResponsiveColumns>
+     </Section>
+    </>}
    <Pressable accessibilityRole="button" accessibilityLabel="Choose a player to view stats"
     disabled={!board.players.length} onPress={()=>openPlayer('',category==='all'?'batting':category)}
     style={[c.choice,!board.players.length&&ui.dim]}>
@@ -123,7 +164,7 @@ export default function DirectorScreen(){
       description={item.number?`#${item.number}`:undefined} last={index===board.players.length-1}
       onPress={()=>openPlayer(item.id,category==='all'?'batting':category)}/>)}</Panel>}
    </Sheet>
-  </>}<Button secondary disabled={busy} onPress={()=>{void disconnect();}}>Remove team from organization</Button></Section>}
+  </>}<Button secondary disabled={busy} onPress={()=>{void disconnect();}}>Remove team from organization</Button></View>}
   </>}
  </Screen>;
 }
@@ -131,4 +172,38 @@ function sportLabel(sport: string) {
   return sportNames[sport as keyof typeof sportNames] ?? (sport || 'Sport not set');
 }
 
-function Totals({source}:{source:ReturnType<typeof organizationDevelopment>['source']}){const t=teamSummary(source.stats,source.eraInnings);return <Panel><View style={[ui.inset,{flexDirection:'row',flexWrap:'wrap'}]}>{[{label:'AVG',value:formatStat(t.avg,'AVG')},{label:'HITS',value:t.hits??'—'},{label:'RUNS',value:t.runs??'—'},{label:'ERA',value:formatStat(t.era,'ERA')}].map(m=><View key={m.label} style={{flex:1,minWidth:80,gap:6}}><Text style={ui.label}>{m.label}</Text><Text style={ui.heading}>{m.value}</Text></View>)}</View></Panel>;}
+function Totals({source}:{source:ReturnType<typeof organizationDevelopment>['source']}) {
+ const totals=teamSummary(source.stats,source.eraInnings);
+ const stats=[{label:'Batting avg.',value:formatStat(totals.avg,'AVG')},{label:'Hits',value:totals.hits??'—'},
+  {label:'Runs',value:totals.runs??'—'},{label:'ERA',value:formatStat(totals.era,'ERA')}];
+ return <View style={styles.totals}>{stats.map(stat=><View key={stat.label} style={styles.total}>
+  <DisplayText style={styles.totalValue}>{stat.value}</DisplayText><Text style={styles.heroMeta}>{stat.label}</Text>
+ </View>)}</View>;
+}
+
+const styles=StyleSheet.create({
+ workspace:{gap:18},
+ back:{flexDirection:'row',alignItems:'center',gap:8,minHeight:44,alignSelf:'flex-start'},
+ hero:{backgroundColor:palette.navy,borderRadius:12,borderBottomWidth:4,borderBottomColor:palette.accent,padding:20,gap:10},
+ heroLabel:{color:'#B6CFDE',fontSize:11,fontWeight:'800',letterSpacing:1.2,textTransform:'uppercase'},
+ heroMeta:{color:'#D2E1EA',fontSize:12,lineHeight:18},
+ teamName:{color:palette.white,fontSize:34,lineHeight:37},
+ codeRow:{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:12},
+ code:{fontSize:18,letterSpacing:1,color:palette.white,fontWeight:'800'},
+ copy:{paddingHorizontal:12,minHeight:44,justifyContent:'center',backgroundColor:palette.panel,borderRadius:6},
+ rotate:{minHeight:44,justifyContent:'center',alignSelf:'flex-start'},
+ totals:{flexDirection:'row',flexWrap:'wrap',gap:8,marginTop:3},
+ total:{flexGrow:1,flexBasis:63,padding:8,paddingHorizontal:10,borderRadius:7,backgroundColor:'#173F59'},
+ totalValue:{fontSize:30,lineHeight:32,color:palette.white},
+ tabs:{flexDirection:'row',gap:5,padding:4,borderRadius:8,backgroundColor:palette.raised},
+ tab:{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:6,paddingHorizontal:6},
+ activeTab:{backgroundColor:palette.navy},
+ activeTabText:{color:palette.white},
+ area:{width:'100%',flexGrow:1},
+ areaHeader:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',padding:14,backgroundColor:palette.raised},
+ signal:{padding:14,gap:6,borderTopWidth:StyleSheet.hairlineWidth,borderColor:palette.line},
+ signalLabel:{color:palette.muted,fontSize:10,fontWeight:'800',letterSpacing:.6},
+ recommended:{color:'#A33E13'},
+ signalTitle:{flexDirection:'row',alignItems:'center',gap:8},
+ areaEmpty:{padding:14,color:palette.muted,fontSize:14},
+});

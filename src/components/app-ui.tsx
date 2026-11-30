@@ -4,8 +4,8 @@ import { Image } from 'expo-image';
 import { DisplayText } from './sports-type';
 import { SymbolView } from 'expo-symbols';
 import { router, usePathname } from 'expo-router';
-import { useState, type ComponentProps, type ReactNode, type ComponentRef, type RefObject } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ScrollViewProps, type StyleProp, type ViewStyle } from 'react-native';
+import { useEffect, useState, type ComponentProps, type ReactNode, type ComponentRef, type RefObject } from 'react';
+import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Keyboard, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ScrollViewProps, type StyleProp, type ViewStyle } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Team } from '@/lib/teams';
 
@@ -48,7 +48,9 @@ export function Screen({ title, subtitle, children, back = false, onRefresh, tra
   const windowControlsInset = Platform.OS === 'ios' && Platform.isPad && insets.top < 24 ? 26 : 0;
   const [refreshing, setRefreshing] = useState(false);
   const assistant = useRulesAssistant();
-  const tabScroll = useTabBarScroll(!back, onScroll);
+  const hasBottomNav = !['/team-create', '/team-join', '/team-invite'].includes(pathname);
+  const barHeight = 66 + Math.max(insets.bottom, 10);
+  const tabScroll = useTabBarScroll(hasBottomNav, barHeight, onScroll);
   return <SafeAreaView edges={['top', 'left', 'right']} style={ui.screen}>
     <View style={[ui.toolbar, { width: '100%', maxWidth: 1180, alignSelf: 'center', paddingHorizontal: tablet ? 32 : roomy ? 24 : 16, height: (tablet ? 88 : 78) + windowControlsInset, paddingTop: windowControlsInset }]}>
       {back ? <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => { if (router.canGoBack()) router.back(); else router.replace('/'); }} style={ui.headerButton}><Icon name="back" color={palette.ink} size={20} /></Pressable> : null}
@@ -56,13 +58,68 @@ export function Screen({ title, subtitle, children, back = false, onRefresh, tra
       <View style={ui.toolbarEnd}>{assistant && <Pressable accessibilityRole="button" accessibilityLabel="Ask the rules assistant" onPress={() => assistant.show()} style={[ui.assistantButton, roomy && { minWidth: 148, minHeight: 50, paddingHorizontal: 16, gap: 9, flexDirection: 'row' }]}><Icon name="chat" color={palette.ink} size={roomy ? 28 : 18} /><Text style={[ui.assistantLabel, roomy && { fontSize: 12, lineHeight: 14, letterSpacing: 0.8 }]}>{roomy ? 'ASK DUGOUT' : 'ASK\nDUGOUT'}</Text></Pressable>}{trailing ?? <Pressable accessibilityRole="button" accessibilityLabel="Open account" onPress={() => { if (pathname !== '/account') router.navigate('/account'); }} style={[ui.headerButton, roomy && { minWidth: 62, minHeight: 62, marginLeft: 10 }]}><Icon name="account" color={palette.ink} size={roomy ? 40 : 25} /></Pressable>}</View>
     </View>
     <KeyboardAvoidingView style={ui.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView ref={scrollRef} scrollEnabled={scrollEnabled} onScroll={tabScroll.onScroll} scrollEventThrottle={16} style={{ backgroundColor: palette.canvas }} contentContainerStyle={[ui.content, roomy && { maxWidth: 1180, paddingHorizontal: tablet ? 32 : 24, paddingTop: tablet ? 28 : 24, paddingBottom: 40, gap: 24 }, tabScroll.hidden && { paddingBottom: (roomy ? 40 : 28) + insets.bottom }]} keyboardShouldPersistTaps="handled" refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} tintColor={palette.accent} onRefresh={() => { setRefreshing(true); void onRefresh().finally(() => setRefreshing(false)); }} /> : undefined}>
+      <ScrollView ref={scrollRef} scrollEnabled={scrollEnabled} onScroll={tabScroll.onScroll} scrollEventThrottle={16} style={{ backgroundColor: palette.canvas }} contentContainerStyle={[ui.content, roomy && { maxWidth: 1180, paddingHorizontal: tablet ? 32 : 24, paddingTop: tablet ? 28 : 24, paddingBottom: 40, gap: 24 }, hasBottomNav && { paddingBottom: (roomy ? 40 : 28) + insets.bottom }]} keyboardShouldPersistTaps="handled" refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} tintColor={palette.accent} onRefresh={() => { setRefreshing(true); void onRefresh().finally(() => setRefreshing(false)); }} /> : undefined}>
         {!hideTitle && <View style={ui.intro}>{titleAction?<View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10}}><DisplayText accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[ui.title,{flex:1,minWidth:0}]}>{title.toUpperCase()}</DisplayText><View style={{flexShrink:0}}>{titleAction}</View></View>:<DisplayText accessibilityRole="header" style={ui.title}>{title.toUpperCase()}</DisplayText>}{subtitle && <Text style={ui.subtitle}>{subtitle}</Text>}</View>}
         {children}
       </ScrollView>
     </KeyboardAvoidingView>
+    {hasBottomNav && <BottomNavigation pathname={pathname} hidden={tabScroll.hidden} inset={insets.bottom} height={barHeight}/>}
   </SafeAreaView>;
 }
+const bottomDestinations = [
+  { path: '/', title: 'Home', icon: 'home' },
+  { path: '/lineups', title: 'Lineups', icon: 'ball' },
+  { path: '/practice', title: 'Practice', icon: 'clock' },
+  { path: '/integrations', title: 'Imports', icon: 'upload' },
+  { path: '/teams', title: 'Teams', icon: 'teams' },
+] as const;
+
+function BottomNavigation({ pathname, hidden, inset, height }: {
+  pathname: string; hidden: boolean; inset: number; height: number;
+}) {
+  const [keyboard, setKeyboard] = useState(() => Keyboard.isVisible());
+  const [reduceMotion, setReduceMotion] = useState(false);
+  const [progress] = useState(() => new Animated.Value(1));
+  const collapsed = hidden || keyboard;
+  useEffect(() => {
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboard(true));
+    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboard(false));
+    const motion = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    let mounted = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then(value => { if (mounted) setReduceMotion(value); }).catch(() => {});
+    return () => { mounted = false; show.remove(); hide.remove(); motion.remove(); };
+  }, []);
+  useEffect(() => {
+    const animation = Animated.timing(progress, {
+      toValue: collapsed ? 0 : 1,
+      duration: reduceMotion ? 0 : 210,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [collapsed, reduceMotion, progress]);
+
+  return <Animated.View pointerEvents={collapsed ? 'none' : 'auto'} accessibilityElementsHidden={collapsed}
+    importantForAccessibility={collapsed ? 'no-hide-descendants' : 'auto'}
+    style={{ height: progress.interpolate({ inputRange: [0, 1], outputRange: [0, height] }), overflow: 'hidden' }}>
+    <View accessibilityRole="tablist" style={{ height, flexDirection: 'row', backgroundColor: palette.panel,
+      borderTopWidth: 1, borderTopColor: palette.line, paddingBottom: Math.max(inset, 10) }}>
+      {bottomDestinations.map(destination => {
+        const selected = pathname === destination.path;
+        const color = selected ? palette.ink : palette.muted;
+        return <Pressable key={destination.path} accessibilityRole="tab" accessibilityState={{ selected }}
+          onPress={() => { if (!selected) router.navigate(destination.path); }}
+          style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 5, paddingTop: 8 }}>
+          <View style={{ width: 20, height: 3, backgroundColor: selected ? palette.accent : 'transparent' }}/>
+          <Icon name={destination.icon} color={color}/>
+          <Text style={{ color, fontSize: 10, fontWeight: '800' }}>{destination.title}</Text>
+        </Pressable>;
+      })}
+    </View>
+  </Animated.View>;
+}
+
 export function SectionHeading({title}:{title:string}){return <View style={ui.sectionHeader}><View style={ui.sectionMarker}/><DisplayText accessibilityRole="header" style={ui.sectionTitle}>{title.toUpperCase()}</DisplayText></View>;}
 export function Section({ title, children, style }: { title: string; children: ReactNode; style?: StyleProp<ViewStyle> }) {
   return <View style={[ui.section,style]}><SectionHeading title={title}/>{children}</View>;
