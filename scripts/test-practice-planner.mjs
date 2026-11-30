@@ -33,3 +33,15 @@ console.log('PASS: primary focus excluded from additional priorities, stale/dupl
 const timeExports={};vm.runInNewContext(ts.default.transpileModule(readFileSync(new URL('../src/lib/coaching/practice-time.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.default.ModuleKind.CommonJS}}).outputText,{exports:timeExports});
 assert.equal(timeExports.timeLabel('00:00'),'12:00 AM');assert.equal(timeExports.timeLabel('12:00'),'12:00 PM');assert.equal(timeExports.timeLabel('17:05'),'5:05 PM');assert.equal(timeExports.timeValue(23,59),'23:59');assert.equal(timeExports.timeParts('bad').hour,17);
 console.log('PASS: time picker noon/midnight, minute padding, legacy 24-hour storage and invalid-value fallback.');
+
+const timerExports={};
+vm.runInNewContext(ts.default.transpileModule(readFileSync(new URL('../src/lib/coaching/practice-timer.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.default.ModuleKind.CommonJS}}).outputText,{exports:timerExports});
+const {advanceExpiredPracticeTimer}=timerExports;
+const phases=[{duration:3},{duration:5}];
+const running={phase:0,deadline:1000,seconds:180};
+assert.equal(advanceExpiredPracticeTimer(running,phases,999),null);
+const advanced=advanceExpiredPracticeTimer(running,phases,1000);
+assert.deepEqual({...advanced},{phase:1,deadline:null,seconds:300});
+assert.equal(advanceExpiredPracticeTimer(advanced,phases,5000),null);
+assert.deepEqual({...advanceExpiredPracticeTimer({phase:1,deadline:1000,seconds:300},phases,1000)},{phase:1,deadline:null,seconds:0});
+console.log('PASS: practice expiry advances once, leaves the next timer paused, and finishes the last block.');

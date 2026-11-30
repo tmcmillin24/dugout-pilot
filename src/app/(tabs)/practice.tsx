@@ -1,3 +1,5 @@
+import { advanceExpiredPracticeTimer } from '@/lib/coaching/practice-timer';
+import { supportsPracticeAlerts, updatePracticeAlert } from '@/lib/practice-timer-alert';
 import { EmptyState } from '@/components/empty-state';
 import { PlanGate } from '@/components/plan-access';
 import { StatsPracticeFocus } from '@/components/stats-practice-focus';
@@ -13,8 +15,8 @@ import { displayDate } from '@/lib/coaching/calendar';
 import { DateField } from '@/components/date-field';
 import { formatPlayerName } from '@/lib/coaching/player-display';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AppState, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { Panel, Section, StatusMessage, palette, ui } from '@/components/app-ui';
 import { Choice, CoachingScreen, Field, FieldRow, Sheet, c } from '@/components/coaching-ui';
@@ -36,12 +38,51 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
   const [draft, setDraft] = useState<Draft>(initial); const [ready, setReady] = useState(false); const [message, setMessage] = useState(''); const [edit, setEdit] = useState<number | null>(null); const [deleteOpen, setDeleteOpen] = useState(false);
   const [guide,setGuide]=useState<GuideSelection|null>(null);
   const [editingSetup,setEditingSetup]=useState(false);
+  const [timerStatus, setTimerStatus] = useState('');
+  const [alertStatus, setAlertStatus] = useState('');
   const [now, setNow] = useState(() => Date.now());
   const latest = useRef(initial); const writes = useRef(Promise.resolve());
   useEffect(() => { let alive = true; AsyncStorage.getItem(storageKey).then(text => { if (!alive) return; if (text) { const saved = JSON.parse(text) as Draft; if (saved.settings && saved.mode) { saved.settings=simplifyPracticeSetup({...defaultPracticeSettings,...saved.settings});latest.current = saved; setDraft(saved); setNow(Date.now()); } } setReady(true); }).catch(() => { if (alive) { setReady(true); setMessage('Could not restore this device’s practice draft.'); } }); return () => { alive = false; }; }, [storageKey]);
-  function change(patch: Partial<Draft>) { const next = { ...latest.current, ...patch }; latest.current = next; setDraft(next); writes.current = writes.current.then(() => AsyncStorage.setItem(storageKey, JSON.stringify(next))).catch(() => setMessage('Draft could not be saved on this device. Save the practice to your team before leaving.')); }
   const plan = draft.selected ? board?.practicePlans?.find(p => p.id === draft.selected) : draft.preview;
-  useEffect(() => { if (!draft.deadline) return; const timer = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(timer); }, [draft.deadline]);
+  const change = useCallback((patch: Partial<Draft>, expired = false) => {
+    const previous = latest.current;
+    const next = { ...previous, ...patch };
+    latest.current = next;
+    setDraft(next);
+    writes.current = writes.current.then(() => AsyncStorage.setItem(storageKey, JSON.stringify(next))).catch(() => setMessage('Draft could not be saved on this device. Save the practice to your team before leaving.'));
+    if (previous.phase !== next.phase || previous.deadline !== next.deadline || previous.preview !== next.preview || previous.selected !== next.selected) {
+      setTimerStatus('');
+      setAlertStatus('');
+    }
+    // The device notification is already due. Advancing the UI must leave it scheduled.
+    if (!expired && previous.deadline !== next.deadline && supportsPracticeAlerts()) {
+      const alertId = `${storageKey}:timer`;
+      const phaseTitle = plan?.phases[next.phase]?.title;
+      void updatePracticeAlert(alertId, next.deadline, phaseTitle).then(scheduled => {
+        if (next.deadline && !scheduled && next.deadline > Date.now() && latest.current.deadline === next.deadline) {
+          setAlertStatus('Timer running. Enable notifications in device settings for the finish alert.');
+        }
+      }).catch(() => {
+        if (latest.current.deadline === next.deadline) setAlertStatus('Could not update the finish alert.');
+      });
+    }
+  }, [plan, storageKey]);
+  useEffect(() => {
+    if (!draft.deadline) return;
+    const tick = () => setNow(Date.now());
+    const timer = setInterval(tick, 500);
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') tick(); });
+    return () => { clearInterval(timer); subscription.remove(); };
+  }, [draft.deadline]);
+  useEffect(() => {
+    if (!ready || !plan || latest.current.deadline !== draft.deadline) return;
+    const next = advanceExpiredPracticeTimer(latest.current, plan.phases, now);
+    if (!next) return;
+    // Persist the deadline transition once even when the app resumes after it expired.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    change(next, true);
+    setTimerStatus(next.seconds > 0 ? 'Next block ready. Tap Start when you’re ready.' : 'Practice complete.');
+  }, [change, draft.deadline, now, plan, ready]);
   if (!ready || !board) return <Text style={ui.body}>Restoring practice…</Text>;
   const s = draft.settings;
   function setting<K extends keyof PracticeSettings>(key: K, value: PracticeSettings[K]) { const next={...s,[key]:value};change({settings:{...next,priorities:additionalPriorities(next)}}); }
@@ -74,7 +115,7 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
         {!draft.selected && <Button disabled={!writable} onPress={() => { void commit(b => ({ ...b, practicePlans: [plan, ...(b.practicePlans ?? []).filter(p => p.id !== plan.id)], activePracticeId: plan.id })).then(ok => { if (ok) { change({ selected: plan.id, mode: 'sessions' }); setMessage('Practice saved for your team.'); } else setMessage('Practice was not saved to the team. Your device draft is still here; check the message above.'); }); }}>SAVE TO TEAM</Button>}
         <View style={c.row}><View style={c.grow}><Button secondary onPress={() => { const text = `${active?.name} · ${plan.name}\n${plan.date ? displayDate(plan.date) : 'Date TBD'}\n\n` + plan.phases.map(p => `${formatClock(plan.settings.start,p.start)} · ${p.duration} min · ${p.title}\n${p.detail}`).join('\n\n') + '\n\nSTATIONS\n' + plan.stations.map((v,i) => `Coach ${i+1}: ${v.name} (${v.where})\n${v.how}`).join('\n\n') + '\n\nGROUPS\n' + plan.sizes.map((size,i) => `Group ${String.fromCharCode(65+i)} (${size}): ${plan.groups?.[i]?.map(formatPlayerName).join(', ') || 'Assign at practice'}`).join('\n') + '\n\nROTATIONS\n' + plan.stations.map((_,round) => `Round ${round+1}: ` + plan.stations.map((_,group) => `${String.fromCharCode(65+group)} → ${plan.stations[(group+round)%plan.stations.length].name}`).join('; ')).join('\n'); void Share.share({ message: text }).catch(() => setMessage('Could not open sharing.')); }}>SHARE PLAN</Button></View>{draft.selected && <View style={c.grow}><Button secondary disabled={!writable} onPress={() => setDeleteOpen(true)}>DELETE</Button></View>}</View>
       </Section>
-      <Panel><View style={[ui.inset, { backgroundColor: '#082E4B' }]}><Text style={{ color: '#C2D2DF' }}>BLOCK {selectedPhase + 1} OF {plan.phases.length}</Text><DisplayText style={{ color: 'white', fontSize: 28 }}>{plan.phases[selectedPhase].title}</DisplayText><DisplayText style={{ color: '#FF986B', fontSize: 48 }}>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</DisplayText><View style={p.timerActions}><View style={c.grow}><Button secondary disabled={selectedPhase === 0} onPress={() => change({ phase: selectedPhase - 1, deadline: null, seconds: plan.phases[selectedPhase - 1].duration * 60 })}>BACK</Button></View><View style={c.grow}><Button onDark onPress={() => { const timestamp = Date.now(); setNow(timestamp); change(draft.deadline && seconds > 0 ? { seconds: Math.max(0, Math.ceil((draft.deadline - timestamp) / 1000)), deadline: null } : { deadline: timestamp + (draft.seconds || plan.phases[selectedPhase].duration * 60) * 1000 }); }}>{draft.deadline && seconds > 0 ? 'PAUSE' : seconds === 0 ? 'RESTART' : 'START'}</Button></View><View style={c.grow}><Button secondary disabled={selectedPhase === plan.phases.length - 1} onPress={() => change({ phase: selectedPhase + 1, deadline: null, seconds: plan.phases[selectedPhase + 1].duration * 60 })}>NEXT</Button></View></View><Text style={{ color: '#C2D2DF' }}>Timer stays in sync when you return to this tab. No background alarm.</Text></View></Panel>
+      <Panel><View style={[ui.inset, { backgroundColor: '#082E4B' }]}><Text style={{ color: '#C2D2DF' }}>BLOCK {selectedPhase + 1} OF {plan.phases.length}</Text><DisplayText style={{ color: 'white', fontSize: 28 }}>{plan.phases[selectedPhase].title}</DisplayText><DisplayText style={{ color: '#FF986B', fontSize: 48 }}>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</DisplayText><View style={p.timerActions}><View style={c.grow}><Button secondary disabled={selectedPhase === 0} onPress={() => change({ phase: selectedPhase - 1, deadline: null, seconds: plan.phases[selectedPhase - 1].duration * 60 })}>BACK</Button></View><View style={c.grow}><Button onDark onPress={() => { const timestamp = Date.now(); setNow(timestamp); change(draft.deadline && seconds > 0 ? { seconds: Math.max(0, Math.ceil((draft.deadline - timestamp) / 1000)), deadline: null } : { deadline: timestamp + (draft.seconds || plan.phases[selectedPhase].duration * 60) * 1000 }); }}>{draft.deadline && seconds > 0 ? 'PAUSE' : seconds === 0 ? 'RESTART' : 'START'}</Button></View><View style={c.grow}><Button secondary disabled={selectedPhase === plan.phases.length - 1} onPress={() => change({ phase: selectedPhase + 1, deadline: null, seconds: plan.phases[selectedPhase + 1].duration * 60 })}>NEXT</Button></View></View><Text accessibilityLiveRegion="polite" style={{ color: '#C2D2DF' }}>{timerStatus&&`${timerStatus} `}{alertStatus || (supportsPracticeAlerts() ? 'Finish alerts follow your device’s sound and vibration settings.' : 'Timer stays in sync when you return to this tab.')}</Text></View></Panel>
       <ResponsiveColumns><Section title="Session timeline"><Panel>{plan.phases.map((phase,i) => <View key={i} style={c.item}><Text style={c.small}>{formatClock(plan.settings.start,phase.start)}–{formatClock(plan.settings.start,phase.end)} · {phase.duration} MIN</Text><DisplayText style={c.headline}>{phase.title}</DisplayText><Text style={ui.body}>{phase.detail}</Text>{phase.where && <Text style={c.small}>{phase.where}</Text>}<Button secondary onPress={()=>{if(phase.rotation!==undefined)setGuide({name:'Station drill guides',choices:(phase.stations??plan.stations).map(station=>({id:station.drillId,name:station.name,where:station.where,notes:station.how}))});else setGuide({id:phase.drillId,kind:phase.kind,name:phase.title,where:phase.where,notes:phase.detail});}}>{phase.rotation!==undefined?'VIEW STATION GUIDES':'VIEW COACH GUIDE'}</Button>{!draft.selected&&<Toggle label={phase.locked?'Block locked':'Lock block'} selected={!!phase.locked} onPress={()=>updatePlan({...plan,phases:plan.phases.map((p,n)=>n===i?{...p,locked:!p.locked}:p)})}/>}
 {!draft.selected&&<Pressable disabled={phase.locked} accessibilityRole="button" accessibilityLabel={`Edit ${phase.title}`}  onPress={()=>setEdit(i)} style={p.editLink}><Text style={p.editText}>EDIT BLOCK</Text></Pressable>}{!draft.selected&&!phase.locked&&<View style={c.row}><View style={c.grow}><Button secondary disabled={i===0||plan.phases[i-1]?.locked} onPress={()=>updatePlan(movePhase(plan,i,-1))}>MOVE UP</Button></View><View style={c.grow}><Button secondary disabled={i===plan.phases.length-1||plan.phases[i+1]?.locked} onPress={()=>updatePlan(movePhase(plan,i,1))}>MOVE DOWN</Button></View></View>}{phase.rotation !== undefined && <Text style={c.small}>{plan.stations.map((_,g) => `Group ${String.fromCharCode(65+g)} → ${plan.stations[(g+phase.rotation!)%plan.stations.length].name}`).join('\n')}</Text>}</View>)}</Panel></Section>
       <Section title="Stations & groups"><Panel>{plan.stations.map((station,i) => <View key={i} style={c.item}><DisplayText style={c.headline}>COACH {i+1} · {station.name}</DisplayText><Text style={c.small}>{station.where}</Text><Text style={ui.body}>{station.how}</Text><Button secondary onPress={()=>setGuide({id:station.drillId,name:station.name,where:station.where,notes:station.how})}>HOW TO RUN THIS DRILL</Button><Text style={ui.rowTitle}>Group {String.fromCharCode(65+i)} · {plan.sizes[i]} players</Text><Text style={c.small}>{plan.groups?.[i]?.map(formatPlayerName).join(', ') || 'Assign players at practice'}</Text>{!draft.selected&&station.drillId&&<><Toggle label={station.locked?'Drill locked':'Lock drill'} selected={!!station.locked} onPress={()=>updatePlan({...plan,stations:plan.stations.map((s,n)=>n===i?{...s,locked:!s.locked}:s)})}/>{!station.locked&&!plan.phases.some(p=>p.locked&&p.kind==='rotation')&&<StationPicker plan={plan} index={i} onPick={id=>safely(()=>updatePlan(swapStation(plan,i,id)))}/>}</>}</View>)}</Panel></Section>

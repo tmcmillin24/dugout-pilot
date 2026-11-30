@@ -31,6 +31,7 @@
     },
     "plugins": [
       "expo-router",
+      ["expo-notifications", { "enableRemoteNotifications": false, "sounds": ["./assets/sounds/practice-timer.wav"] }],
       "./plugins/with-responsive-launch",
       [
         "expo-splash-screen",
