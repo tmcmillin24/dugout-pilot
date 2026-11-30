@@ -1,13 +1,13 @@
 import * as Clipboard from 'expo-clipboard';
 import { sportNames } from '@/lib/coaching/rules-context';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { AppState, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { AppState, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Button, Loading, MenuRow, Panel, Screen, Section, StatusMessage, palette, ui } from '@/components/app-ui';
 import { DirectorPlayerProfile } from '@/components/director-player-profile';
 import { Choice, Sheet } from '@/components/coaching-ui';
 import { ResponsiveColumns } from '@/components/responsive-columns';
-import { listOrganizations, listOrganizationTeams, organizationTeamStats, rotateOrganizationCode, disconnectTeamOrganization, type Organization, type OrganizationTeam } from '@/lib/organizations';
+import { listOrganizations, listOrganizationTeams, organizationTeamStats, rotateOrganizationCode, deleteOrganization, disconnectTeamOrganization, type Organization, type OrganizationTeam } from '@/lib/organizations';
 import { organizationDevelopment } from '@/lib/organizations/development';
 import type { Board } from '@/lib/coaching/board';
 import { formatStat, importedGameSeason, seasonKey, teamSummary, type StatGroup } from '@/lib/coaching/stat-data';
@@ -19,6 +19,7 @@ export default function DirectorScreen(){
  const {id}=useLocalSearchParams<{id:string}>();
  const [org,setOrg]=useState<Organization|null>(null),[teams,setTeams]=useState<OrganizationTeam[]>([]),[selected,setSelected]=useState(''),[board,setBoard]=useState<Board|null>(null);
  const [page,setPage]=useState(0),[more,setMore]=useState(false),[query,setQuery]=useState(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[statsLoading,setStatsLoading]=useState(false),[error,setError]=useState(''),[statsError,setStatsError]=useState('');
+ const [confirmDelete,setConfirmDelete]=useState(false),[deleteError,setDeleteError]=useState('');
  const [copyResult,setCopyResult]=useState<{ code:string; copied:boolean }|null>(null);
  const [statsVersion,setStatsVersion]=useState(0);
  const [season,setSeason]=useState(''),[category,setCategory]=useState<StatGroup|'all'>('all'),[playerId,setPlayerId]=useState('');
@@ -41,6 +42,22 @@ export default function DirectorScreen(){
   }
  }
  async function rotate(){if(lock.current)return;lock.current=true;setBusy(true);try{const code=await rotateOrganizationCode(id);setOrg(previous=>previous?{...previous,join_code:code}:previous);setError('');}catch(e){setError(teamError(e));}finally{lock.current=false;setBusy(false);}}
+ async function removeOrganization(){
+  if(!org||lock.current)return;
+  lock.current=true;
+  setBusy(true);
+  setDeleteError('');
+  try {
+   await deleteOrganization(org.id);
+   setConfirmDelete(false);
+   router.dismissTo('/organizations');
+  } catch(e) {
+   setDeleteError(teamError(e));
+  } finally {
+   lock.current=false;
+   setBusy(false);
+  }
+ }
  async function disconnect(){if(!selected||lock.current)return;lock.current=true;setBusy(true);try{await disconnectTeamOrganization(selected);setSelected('');setBoard(null);await refresh();}catch(e){setError(teamError(e));}finally{lock.current=false;setBusy(false);}}
  const team=teams.find(t=>t.team_id===selected);
  const report=useMemo(()=>board?organizationDevelopment(board,season||seasonKey(board),category):null,[board,season,category]);
@@ -56,6 +73,18 @@ export default function DirectorScreen(){
    <View style={{flexDirection:'row',flexWrap:'wrap',gap:12}}>{filtered.map(t=><Panel key={t.team_id} style={{width:width>=900?'48.5%':'100%'}} accent={selected===t.team_id?'orange':undefined}><MenuRow icon="teams" title={t.name} description={`${t.age||'Age not set'} · ${sportLabel(t.sport)} · ${t.player_count} players\n${t.last_import?'Last import '+new Date(t.last_import).toLocaleDateString():'No CSV imported'}`} last onPress={()=>{screenScroll.current?.scrollTo({y:0,animated:false});setSelected(t.team_id);setStatsLoading(true);setBoard(null);setSeason('');setPlayerId('');setStatsError('');}}/></Panel>)}</View>
    {!teams.length&&<Text style={ui.body}>No connected teams yet. Share your organization code with the team owners. Existing CSV data appears as soon as a team connects.</Text>}{!filtered.length&&!!teams.length&&<Text style={ui.body}>No matching teams.</Text>}{more&&<Button secondary disabled={busy} onPress={()=>{void nextPage();}}>Load more teams</Button>}
   </Section>}
+  {!selected&&<>
+   <Button secondary disabled={busy} onPress={()=>{setDeleteError('');setConfirmDelete(true);}}>Delete organization</Button>
+   <Sheet title="Delete organization?" open={confirmDelete} onClose={()=>{if(!busy)setConfirmDelete(false);}}>
+    <Text style={ui.heading}>{org.name}</Text>
+    <Text style={ui.body}>This permanently deletes the organization and disables its team code. Connected teams will be unlinked and keep their rosters, stats, and plans.</Text>
+    <StatusMessage text={deleteError} error/>
+    <Pressable accessibilityRole="button" disabled={busy} onPress={()=>{void removeOrganization();}} style={[ui.button,{backgroundColor:palette.error},busy&&ui.dim]}>
+     <Text style={[ui.buttonText,{color:palette.white}]}>{busy?'Deleting…':'Delete organization'}</Text>
+    </Pressable>
+    <Button secondary disabled={busy} onPress={()=>setConfirmDelete(false)}>Cancel</Button>
+   </Sheet>
+  </>}
   {!!selected&&<Section title={team?.name??'Team development'}><Button secondary onPress={()=>{setSelected('');setBoard(null);setPlayerId('');}}>← All connected teams</Button><StatusMessage text={statsError} error/>{statsLoading&&!board?<Loading/>:statsError?<Button secondary onPress={()=>{setSelected('');}}>Choose team again</Button>:!board?<Text style={ui.body}>This team has not saved its roster or imported stats yet.</Text>:report&&<>
    <ResponsiveColumns minimum={230}><Choice label="Season" value={season||seasonKey(board)} options={seasons.map(s=>({value:s,label:s}))} onChange={value=>{setSeason(value);setPlayerId('');}}/><Choice label="Development area" value={category} options={[{value:'all',label:'All areas'},{value:'batting',label:'Batting'},{value:'pitching',label:'Pitching'},{value:'fielding',label:'Fielding'}]} onChange={value=>setCategory(value as StatGroup|'all')}/></ResponsiveColumns>
    <Text style={ui.body}>{report.source.label} · {report.rows.length} roster players</Text>

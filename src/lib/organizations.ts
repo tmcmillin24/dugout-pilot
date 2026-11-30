@@ -11,3 +11,4 @@ export const getTeamOrganization=(teamId:string)=>rpc<{id:string;name:string}[]>
 export const disconnectTeamOrganization=(teamId:string)=>rpc<void>('disconnect_team_organization',{p_team_id:teamId});
 export const listOrganizationTeams=(id:string,page=0)=>rpc<OrganizationTeam[]>('list_organization_teams',{p_organization_id:id,p_page:page});
 export const organizationTeamStats=(id:string,teamId:string)=>rpc<Board|null>('organization_team_stats',{p_organization_id:id,p_team_id:teamId});
+export const deleteOrganization=(id:string)=>rpc<void>('delete_organization',{p_organization_id:id});

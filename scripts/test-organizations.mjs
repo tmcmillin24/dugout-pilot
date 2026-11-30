@@ -10,7 +10,7 @@ create table auth.users(id uuid primary key,email varchar(255),email_confirmed_a
 create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
 grant usage on schema auth to authenticated,anon;grant execute on function auth.uid() to authenticated,anon;`);
 for(const id of [owner,director,coach,otherDirector])await db.query('insert into auth.users values($1,$2,now())',[id,id+'@example.test']);
-for(const file of ['202610280001_teams.sql','202610280002_coaches_and_trials.sql','202610280005_coaching.sql','202611120001_tier_testing.sql','202611120004_three_team_plans.sql','202611140001_organizations.sql'])await db.exec(readFileSync(new URL('../supabase/migrations/'+file,import.meta.url),'utf8'));
+for(const file of ['202610280001_teams.sql','202610280002_coaches_and_trials.sql','202610280005_coaching.sql','202611120001_tier_testing.sql','202611120004_three_team_plans.sql','202611140001_organizations.sql','202611300001_delete_organization.sql'])await db.exec(readFileSync(new URL('../supabase/migrations/'+file,import.meta.url),'utf8'));
 async function as(id,role='authenticated'){await db.exec(`reset role;set role ${role};set request.jwt.claim.sub='${id}';`);}
 const rpc=async(sql,args=[])=>db.query(sql,args);
 await as(director);await rpc('select public.create_organization($1,$2)',['Club',org]);await rpc('select public.create_organization($1,$2)',['Club',org]);
@@ -46,4 +46,14 @@ await as(owner);
 for(let i=0;i<51;i++){const id=randomUUID();await rpc('select public.create_team_with_organization($1,$2,$3)',[`Team ${String(i).padStart(2,'0')}`,id,replacement]);}
 await as(director);const firstPage=(await rpc('select * from public.list_organization_teams($1,0)',[org])).rows,secondPage=(await rpc('select * from public.list_organization_teams($1,1)',[org])).rows;
 assert.equal(firstPage.length,50);assert.equal(secondPage.length,1);assert.equal(new Set([...firstPage,...secondPage].map(t=>t.team_id)).size,51);assert.equal(firstPage[0].player_count,0);
-await db.close();console.log('PASS: free organization creation, isolation, atomic optional-code team creation, owner-only linking, stats-only read access, live data, code rotation, revoked access and preserved team data.');
+await as(owner);await rpc('select public.link_team_organization($1,$2)',[team,replacement]);
+await assert.rejects(rpc('select public.delete_organization($1)',[org]),/director access required/);
+await as('', 'anon');await assert.rejects(rpc('select public.delete_organization($1)',[org]),/permission denied/);
+await as(director);await rpc('select public.delete_organization($1)',[org]);
+assert.equal((await rpc('select * from public.organizations where id=$1',[org])).rows.length,0);
+await assert.rejects(rpc('select public.organization_team_stats($1,$2)',[org,team]));
+await as(owner);assert.equal((await rpc('select * from public.team_organization($1)',[team])).rows.length,0);
+assert.equal((await rpc("select board#>>'{games,0,stats,p,batting,SO}' strikeouts from public.team_boards where team_id=$1",[team])).rows[0].strikeouts,'9');
+await assert.rejects(rpc('select public.link_team_organization($1,$2)',[team,replacement]),/not found/);
+await as(otherDirector);assert.equal((await rpc('select * from public.organizations where id=$1',[otherOrg])).rows.length,1);
+await db.close();console.log('PASS: free organization creation, isolation, atomic optional-code team creation, owner-only linking, stats-only read access, live data, code rotation, revoked access, owner-only deletion and preserved team data.');
