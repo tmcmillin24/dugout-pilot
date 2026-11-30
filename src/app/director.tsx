@@ -1,3 +1,4 @@
+import { DirectorTeamStats } from '@/components/director-team-stats';
 import * as Clipboard from 'expo-clipboard';
 import { sportNames } from '@/lib/coaching/rules-context';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
@@ -97,6 +98,7 @@ export default function DirectorScreen(){
    <ResponsiveColumns minimum={230}><Choice label="Season" value={season||seasonKey(board)} options={seasons.map(s=>({value:s,label:s}))} onChange={value=>{setSeason(value);setPlayerId('');}}/><Choice label="Development area" value={category} options={[{value:'all',label:'All areas'},{value:'batting',label:'Batting'},{value:'pitching',label:'Pitching'},{value:'fielding',label:'Fielding'}]} onChange={value=>setCategory(value as StatGroup|'all')}/></ResponsiveColumns>
    <Text style={ui.body}>{report.source.label} · {report.rows.length} roster players</Text>
    <Totals source={report.source}/>
+   <DirectorTeamStats key={`${selected}:${report.season}`} players={board.players} stats={report.source.stats} onPlayer={openPlayer}/>
    <Section title="Development opportunities">
     <Text style={ui.body}>Up to three players per team based on recorded season stats.</Text>
     {[
