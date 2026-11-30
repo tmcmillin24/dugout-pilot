@@ -1,57 +1,24 @@
 import type { Board, Stat } from '../coaching/board';
-import { groupLabels, seasonKey, statsSource, statValue, type StatGroup } from '../coaching/stat-data';
+import { formatOuts, groupLabels, inningsOuts, seasonKey, statsSource, statValue, type StatGroup } from '../coaching/stat-data';
 
-const skills = [
-  {
-    group: 'batting', title: 'Two-strike contact', count: 'SO', chances: 'PA',
-    resultLabel: 'strikeouts', chanceLabel: 'plate appearances', threshold: 0.25, prior: [2, 8],
-    drill: 'Use two-strike front toss. Work on covering the zone and putting hittable pitches in play.',
-    track: 'Track strikeouts over the next 10 plate appearances.',
-  },
-  {
-    group: 'batting', title: 'Getting on base', count: 'on-base', chances: 'on-base chances',
-    resultLabel: 'times on base', chanceLabel: 'on-base chances', threshold: 0.65, prior: [6, 4],
-    drill: 'Run a front-toss round with takes on pitches outside the zone and swings on good strikes.',
-    track: 'Track hits, walks, and hit-by-pitches over the next 10 plate appearances.',
-  },
-  {
-    group: 'pitching', title: 'Pitching command', count: 'BB', chances: 'BF',
-    resultLabel: 'walks', chanceLabel: 'batters faced', threshold: 0.15, prior: [1, 9],
-    drill: 'Use short target bullpens with a catcher and record pitch locations.',
-    track: 'Track walks and batters faced in the next outing.',
-  },
-  {
-    group: 'pitching', title: 'Limiting hits', count: 'H', chances: 'BF',
-    resultLabel: 'hits allowed', chanceLabel: 'batters faced', threshold: 0.30, prior: [2, 8],
-    drill: 'Run a live bullpen with a catcher calling locations. Review where hitters make hard contact.',
-    track: 'Track hits allowed and batters faced in the next outing.',
-  },
-  {
-    group: 'fielding', title: 'Clean fielding reps', count: 'E', chances: 'TC',
-    resultLabel: 'errors', chanceLabel: 'fielding chances', threshold: 0.12, prior: [1, 9],
-    drill: 'Use controlled ground-ball and catch-and-throw reps. Record fielding and throwing errors separately.',
-    track: 'Track errors over the next 10 fielding chances.',
-  },
-] as const;
+type Sample = { count: number; chances: number };
+type Skill = {
+  group: StatGroup;
+  title: string;
+  target: number;
+  peerGap: number;
+  early: number;
+  established: number;
+  sample: (stat: Stat | undefined) => Sample | undefined;
+  evidence: (sample: Sample) => string;
+};
 
-const earlyConfidence = 0.65;
-const recommendationConfidence = 0.95;
-const minimumEarlyChances = 3;
-const minimumRecommendationChances = 8;
-
-// For integer beta shapes, P(rate > target) equals a binomial CDF.
-// Sum in log space so long season samples do not underflow at the first term.
-function probabilityAbove(target: number, alpha: number, beta: number) {
-  const trials = alpha + beta - 1;
-  const logOdds = Math.log(target) - Math.log1p(-target);
-  let logTerm = trials * Math.log1p(-target);
-  let logTotal = logTerm;
-  for (let k = 1; k < alpha; k++) {
-    logTerm += Math.log((trials - k + 1) / k) + logOdds;
-    const high = Math.max(logTotal, logTerm);
-    logTotal = high + Math.log1p(Math.exp(Math.min(logTotal, logTerm) - high));
-  }
-  return Math.min(1, Math.exp(logTotal));
+function counts(stat: Stat | undefined, group: StatGroup, countKey: string, chanceKey: string) {
+  const count = statValue(stat, group, countKey);
+  const chances = statValue(stat, group, chanceKey);
+  if (count === undefined || chances === undefined || !Number.isSafeInteger(count) ||
+      !Number.isSafeInteger(chances) || count < 0 || chances < count) return undefined;
+  return { count, chances };
 }
 
 function onBaseCounts(stat: Stat | undefined) {
@@ -62,48 +29,97 @@ function onBaseCounts(stat: Stat | undefined) {
   return { count: ab - hits + sacrificeFlies, chances: ab + walks + hitByPitch + sacrificeFlies };
 }
 
-function assessSkill(stat: Stat | undefined, skill: typeof skills[number]) {
-  const onBase = skill.count === 'on-base';
-  const { count, chances } = onBase ? onBaseCounts(stat) ?? {} : {
-    count: statValue(stat, skill.group, skill.count),
-    chances: statValue(stat, skill.group, skill.chances),
-  };
-  const base = { ...skill, score: 0 };
-
-  if (count === undefined || chances === undefined || !Number.isSafeInteger(count) ||
-      !Number.isSafeInteger(chances) || count < 0 || chances < count) {
-    return { ...base, status: 'collect' as const, evidence: `Needs recorded ${skill.resultLabel} and ${skill.chanceLabel}.` };
-  }
-
-  const evidence = onBase
-    ? `${chances - count} times on base / ${chances} chances${chances ? ` · ${(1 - count / chances).toFixed(3)} OBP` : ''}`
-    : `${count} ${skill.resultLabel} / ${chances} ${skill.chanceLabel}`;
-  const [priorAdverse, priorOther] = skill.prior;
-  const alpha = count + priorAdverse;
-  const beta = chances - count + priorOther;
-  const probability = probabilityAbove(skill.threshold, alpha, beta);
-  const score = probability * Math.max(0, alpha / (alpha + beta) / skill.threshold - 1);
-
-  if (chances >= minimumEarlyChances && probability >= earlyConfidence && score > 0) {
-    const status = chances >= minimumRecommendationChances && probability >= recommendationConfidence
-      ? 'recommended' : 'watch';
-    return { ...base, status, evidence, score } as const;
-  }
-  const status = chances < minimumRecommendationChances ? 'collect' : 'clear';
-  return { ...base, status, evidence } as const;
+function perInning(stat: Stat | undefined, keys: string[]) {
+  const outs = inningsOuts(statValue(stat, 'pitching', 'IP'));
+  const totals = keys.map(key => statValue(stat, 'pitching', key));
+  if (!outs || totals.some(value => value === undefined || value < 0 || !Number.isSafeInteger(value))) return undefined;
+  return { count: totals.reduce<number>((sum, value) => sum + (value ?? 0), 0), chances: outs };
 }
 
-export function assessDevelopment(stat: Stat | undefined, group: StatGroup | 'all' = 'all') {
-  return skills.filter(skill => group === 'all' || skill.group === group).map(skill => assessSkill(stat, skill));
+const skills: Skill[] = [
+  {
+    group: 'batting', title: 'Two-strike contact', target: 0.25, peerGap: 0.10, early: 3, established: 20,
+    sample: stat => counts(stat, 'batting', 'SO', 'PA'),
+    evidence: ({ count, chances }) => `${count} strikeouts / ${chances} plate appearances`,
+  },
+  {
+    group: 'batting', title: 'Getting on base', target: 0.65, peerGap: 0.12, early: 6, established: 20,
+    sample: onBaseCounts,
+    evidence: ({ count, chances }) => `${chances - count} times on base / ${chances} chances · ${(1 - count / chances).toFixed(3)} OBP`,
+  },
+  {
+    group: 'batting', title: 'Getting hits', target: 0.75, peerGap: 0.12, early: 6, established: 20,
+    sample: stat => {
+      const sample = counts(stat, 'batting', 'H', 'AB');
+      return sample && { count: sample.chances - sample.count, chances: sample.chances };
+    },
+    evidence: ({ count, chances }) => `${chances - count} hits / ${chances} at-bats · ${(1 - count / chances).toFixed(3)} AVG`,
+  },
+  {
+    group: 'pitching', title: 'Pitching command', target: 0.15, peerGap: 0.08, early: 6, established: 20,
+    sample: stat => counts(stat, 'pitching', 'BB', 'BF'),
+    evidence: ({ count, chances }) => `${count} walks / ${chances} batters faced`,
+  },
+  {
+    group: 'pitching', title: 'Limiting hits', target: 0.30, peerGap: 0.10, early: 6, established: 20,
+    sample: stat => counts(stat, 'pitching', 'H', 'BF'),
+    evidence: ({ count, chances }) => `${count} hits allowed / ${chances} batters faced`,
+  },
+  {
+    group: 'pitching', title: 'Keeping runners off base', target: 1.75 / 3, peerGap: 0.5 / 3, early: 6, established: 15,
+    sample: stat => perInning(stat, ['BB', 'H']),
+    evidence: ({ count, chances }) => `${(3 * count / chances).toFixed(2)} WHIP · ${count} walks plus hits in ${formatOuts(chances)} IP`,
+  },
+  {
+    group: 'pitching', title: 'Run prevention', target: 1 / 3, peerGap: 0.35 / 3, early: 6, established: 15,
+    sample: stat => perInning(stat, ['ER']),
+    evidence: ({ count, chances }) => `${count} earned runs in ${formatOuts(chances)} innings`,
+  },
+  {
+    group: 'fielding', title: 'Fielding consistency', target: 0.12, peerGap: 0.08, early: 4, established: 12,
+    sample: stat => counts(stat, 'fielding', 'E', 'TC'),
+    evidence: ({ count, chances }) => `${count} errors / ${chances} fielding chances`,
+  },
+];
+
+type Assessment = { group: StatGroup; title: string; status: 'recommended' | 'watch' | 'collect' | 'clear'; score: number; evidence: string };
+
+function assessSkill(skill: Skill, sample: Sample | undefined, peerRate?: number): Assessment {
+  const base = { group: skill.group, title: skill.title, score: 0, evidence: '' };
+  if (!sample || sample.chances < skill.early) return { ...base, status: 'collect' };
+
+  const rate = sample.count / sample.chances;
+  const established = sample.chances >= skill.established;
+  const boundary = skill.target + (established ? 0 : skill.peerGap);
+  const evidence = skill.evidence(sample);
+  const weight = sample.chances / (sample.chances + skill.established);
+  if (rate >= boundary) {
+    return { ...base, evidence, status: established ? 'recommended' : 'watch',
+      score: weight * (rate - skill.target) / skill.peerGap };
+  }
+  if (established && peerRate !== undefined && rate - peerRate >= skill.peerGap) {
+    return { ...base, status: 'watch', evidence: `${evidence} · Below team peers in this area`,
+      score: weight * (rate - peerRate) / skill.peerGap };
+  }
+  return { ...base, evidence, status: established ? 'clear' : 'collect' };
 }
 
 export function organizationDevelopment(board: Board, season = seasonKey(board), group: StatGroup | 'all' = 'all') {
   const source = statsSource(board, season);
-  const rows = board.players.map(player => {
-    const stat = source.stats[player.id];
-    const assessments = assessDevelopment(stat, group);
-    return { player, stat, assessments };
-  });
+  const rows = board.players.map(player => ({ player, stat: source.stats[player.id], assessments: [] as Assessment[] }));
+
+  for (const skill of skills) {
+    const samples = rows.map(row => skill.sample(row.stat));
+    const totals = samples.reduce<Sample & { players: number }>((sum, sample) => sample && sample.chances >= skill.established
+      ? { count: sum.count + sample.count, chances: sum.chances + sample.chances, players: sum.players + 1 }
+      : sum, { count: 0, chances: 0, players: 0 });
+    rows.forEach((row, index) => {
+      const sample = samples[index];
+      const peerRate = sample && sample.chances >= skill.established && totals.players >= 3
+        ? (totals.count - sample.count) / (totals.chances - sample.chances) : undefined;
+      row.assessments.push(assessSkill(skill, sample, peerRate));
+    });
+  }
 
   const areas = (Object.keys(groupLabels) as StatGroup[]).filter(area => group === 'all' || group === area).map(area => {
     const signals = rows.flatMap(row => {
@@ -116,8 +132,6 @@ export function organizationDevelopment(board: Board, season = seasonKey(board),
   });
   return { source, rows, areas, season };
 }
-
-type Assessment = ReturnType<typeof assessSkill>;
 
 function compareSignals(a: Assessment, b: Assessment) {
   return Number(b.status === 'recommended') - Number(a.status === 'recommended') || b.score - a.score;

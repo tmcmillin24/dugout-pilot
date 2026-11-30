@@ -43,7 +43,7 @@ export function useTabBarScroll(enabled: boolean, barHeight: number, onScroll: S
       }
       return;
     }
-    // A short page would stop scrolling as soon as the bar disappears.
+    // Ignore scrolling that only exposes the reserved footer space on a short page.
     if (resized || delta === 0 || (!current.hidden && range <= barHeight + directionThreshold * 2)) return;
 
     current.travel = Math.sign(delta) === Math.sign(current.travel) ? current.travel + delta : delta;

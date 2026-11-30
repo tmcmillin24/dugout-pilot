@@ -43,6 +43,20 @@ assert.equal(addedSignals.find(item=>item.title==='Getting on base').status,'rec
 assert.match(addedSignals.find(item=>item.title==='Getting on base').evidence,/3 times on base \/ 32 chances/);
 assert.equal(addedSignals.find(item=>item.title==='Limiting hits').status,'recommended');
 assert.equal(area(organizationDevelopment(contactBoard({PA:40,SO:1})),'batting').hasEnoughData,true);
+const noBattersFaced={...board,seasonImports:[{...board.seasonImports[0],stats:{
+ command:{pitching:{IP:12.2,H:18,BB:12,ER:15}},
+}}]};
+const pitchingReview=area(organizationDevelopment(noBattersFaced),'pitching').signals[0];
+assert.equal(pitchingReview.player.id,'command');
+assert.match(pitchingReview.focus.evidence,/12.2 innings|12.2 IP/);
+assert.equal(pitchingReview.focus.status,'recommended');
+const peerBoard={...board,seasonImports:[{...board.seasonImports[0],stats:{
+ contact:{batting:{PA:40,SO:9}},small:{batting:{PA:40,SO:2}},healthy:{batting:{PA:40,SO:1}},
+}}]};
+const peerReview=area(organizationDevelopment(peerBoard),'batting').signals[0];
+assert.equal(peerReview.player.id,'contact');
+assert.equal(peerReview.focus.status,'watch');
+assert.match(peerReview.focus.evidence,/team peers/);
 const added={id:'g',date:'2026-10-02',statsSeason:'2026',statsContribution:'add',importLabel:'Game',importedAt:'2026-10-02',stats:{contact:{batting:{PA:10,AB:8,H:2,TB:2,SO:5,BB:1}}}};
 report=organizationDevelopment({...board,games:[added]});assert.equal(report.source.stats.contact.batting.PA,40);assert.equal(organizationDevelopment({...board,games:[{...added,statsContribution:'included'}]}).source.stats.contact.batting.PA,30);
 // Team size never caps at twelve.

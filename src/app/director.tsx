@@ -141,11 +141,10 @@ export default function DirectorScreen(){
         </View>
         {signals.length?signals.map(({player,focus})=><Pressable key={player.id} accessibilityRole="button"
          onPress={()=>openPlayer(player.id,area)} style={({pressed})=>[styles.signal,pressed&&ui.dim]}>
-         <Text style={[styles.signalLabel,focus.status==='recommended'&&styles.recommended]}>{focus.status==='recommended'?'RECOMMENDED':'WORTH WATCHING'}</Text>
+         <Text style={[styles.signalLabel,focus.status==='recommended'&&styles.recommended]}>{focus.status==='recommended'?'FOLLOW UP':'WORTH WATCHING'}</Text>
          <View style={styles.signalTitle}><Text style={[ui.rowTitle,ui.flex]}>{player.name}</Text><Icon name="arrow" size={14}/></View>
          <Text style={ui.heading}>{focus.title}</Text>
          <Text style={ui.label}>{focus.evidence}</Text>
-         <Text style={ui.body}>{focus.drill}</Text>
         </Pressable>):<Text style={styles.areaEmpty}>{hasEnoughData?'No clear opportunity yet.':'Not enough data.'}</Text>}
        </Panel>)}
       </ResponsiveColumns>

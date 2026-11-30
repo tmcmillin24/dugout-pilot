@@ -58,7 +58,7 @@ export function Screen({ title, subtitle, children, back = false, onRefresh, tra
       <View style={ui.toolbarEnd}>{assistant && <Pressable accessibilityRole="button" accessibilityLabel="Ask the rules assistant" onPress={() => assistant.show()} style={[ui.assistantButton, roomy && { minWidth: 148, minHeight: 50, paddingHorizontal: 16, gap: 9, flexDirection: 'row' }]}><Icon name="chat" color={palette.ink} size={roomy ? 28 : 18} /><Text style={[ui.assistantLabel, roomy && { fontSize: 12, lineHeight: 14, letterSpacing: 0.8 }]}>{roomy ? 'ASK DUGOUT' : 'ASK\nDUGOUT'}</Text></Pressable>}{trailing ?? <Pressable accessibilityRole="button" accessibilityLabel="Open account" onPress={() => { if (pathname !== '/account') router.navigate('/account'); }} style={[ui.headerButton, roomy && { minWidth: 62, minHeight: 62, marginLeft: 10 }]}><Icon name="account" color={palette.ink} size={roomy ? 40 : 25} /></Pressable>}</View>
     </View>
     <KeyboardAvoidingView style={ui.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView ref={scrollRef} scrollEnabled={scrollEnabled} onScroll={tabScroll.onScroll} scrollEventThrottle={16} style={{ backgroundColor: palette.canvas }} contentContainerStyle={[ui.content, roomy && { maxWidth: 1180, paddingHorizontal: tablet ? 32 : 24, paddingTop: tablet ? 28 : 24, paddingBottom: 40, gap: 24 }, hasBottomNav && { paddingBottom: (roomy ? 40 : 28) + insets.bottom }]} keyboardShouldPersistTaps="handled" refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} tintColor={palette.accent} onRefresh={() => { setRefreshing(true); void onRefresh().finally(() => setRefreshing(false)); }} /> : undefined}>
+      <ScrollView ref={scrollRef} scrollEnabled={scrollEnabled} onScroll={tabScroll.onScroll} scrollEventThrottle={16} style={{ backgroundColor: palette.canvas }} contentContainerStyle={[ui.content, roomy && { maxWidth: 1180, paddingHorizontal: tablet ? 32 : 24, paddingTop: tablet ? 28 : 24, paddingBottom: 40, gap: 24 }, hasBottomNav && { paddingBottom: (roomy ? 40 : 28) + barHeight }]} keyboardShouldPersistTaps="handled" refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} tintColor={palette.accent} onRefresh={() => { setRefreshing(true); void onRefresh().finally(() => setRefreshing(false)); }} /> : undefined}>
         {!hideTitle && <View style={ui.intro}>{titleAction?<View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10}}><DisplayText accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[ui.title,{flex:1,minWidth:0}]}>{title.toUpperCase()}</DisplayText><View style={{flexShrink:0}}>{titleAction}</View></View>:<DisplayText accessibilityRole="header" style={ui.title}>{title.toUpperCase()}</DisplayText>}{subtitle && <Text style={ui.subtitle}>{subtitle}</Text>}</View>}
         {children}
       </ScrollView>
@@ -94,7 +94,7 @@ function BottomNavigation({ pathname, hidden, inset, height }: {
       toValue: collapsed ? 0 : 1,
       duration: reduceMotion ? 0 : 210,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
+      useNativeDriver: Platform.OS !== 'web',
     });
     animation.start();
     return () => animation.stop();
@@ -102,7 +102,8 @@ function BottomNavigation({ pathname, hidden, inset, height }: {
 
   return <Animated.View pointerEvents={collapsed ? 'none' : 'auto'} accessibilityElementsHidden={collapsed}
     importantForAccessibility={collapsed ? 'no-hide-descendants' : 'auto'}
-    style={{ height: progress.interpolate({ inputRange: [0, 1], outputRange: [0, height] }), overflow: 'hidden' }}>
+    style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height,
+      transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }) }] }}>
     <View accessibilityRole="tablist" style={{ height, flexDirection: 'row', backgroundColor: palette.panel,
       borderTopWidth: 1, borderTopColor: palette.line, paddingBottom: Math.max(inset, 10) }}>
       {bottomDestinations.map(destination => {
