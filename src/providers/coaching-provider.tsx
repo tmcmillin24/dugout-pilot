@@ -26,6 +26,7 @@ function TeamCoaching({ teamId, teamName, access, children }: { teamId?: string;
   const [notice, setNotice] = useState('');
   const current = useRef<{ board: Board; revision: number } | null>(null);
   const lock = useRef(false);
+  const boardRead = useRef<Promise<void> | null>(null);
   const pending = useRef(false);
   const syncFailed = useRef(false);
   const requestSync = useRef<()=>void>(()=>{});
@@ -36,6 +37,8 @@ function TeamCoaching({ teamId, teamName, access, children }: { teamId?: string;
     if(offline){if(alive.current)setLoading(false);return;}
     if (lock.current) { pending.current=true; return; }
     lock.current = true;setSyncing(true);
+    let finishRead!: () => void;
+    boardRead.current = new Promise<void>(resolve => { finishRead = resolve; });
     try {
       const result = await supabase.from('team_boards').select('board,revision').eq('team_id', teamId).maybeSingle();
       if (result.error) throw result.error;
@@ -47,7 +50,7 @@ function TeamCoaching({ teamId, teamName, access, children }: { teamId?: string;
       current.current = { board: next, revision: result.data?.revision ?? 0 };
       setBoard(next); if(!quiet){setError('');setNotice('');}
     } catch (reason) { if (alive.current) {syncFailed.current=quiet;setError(quiet&&current.current?'Could not sync team data. Showing the last loaded version. '+teamError(reason):teamError(reason));} }
-    finally { lock.current = false; if (alive.current) {setSyncing(false);setLoading(false);if(pending.current){pending.current=false;requestSync.current();}} }
+    finally { boardRead.current = null; lock.current = false; finishRead(); if (alive.current) {setSyncing(false);setLoading(false);if(pending.current){pending.current=false;requestSync.current();}} }
   }, [teamId, teamName,offline]);
   useEffect(() => {
     if(!teamId)return;
@@ -61,7 +64,12 @@ function TeamCoaching({ teamId, teamName, access, children }: { teamId?: string;
     return()=>{clearInterval(timer);foreground.remove();void supabase.removeChannel(channel);};
   }, [reload,teamId]);
   const commit = useCallback(async (change: (board: Board) => Board) => {
-    if (!teamId || !current.current || lock.current || !access || offline) return false;
+    while (boardRead.current) await boardRead.current;
+    if (!alive.current) return false;
+    if (offline) { setError('Reconnect to save your changes.'); return false; }
+    if (!teamId || !current.current || !access) { setError('An active team is required to save changes.'); return false; }
+    if (lock.current) { setError('Another change is being saved. Try again once it finishes.'); return false; }
+    syncFailed.current = false;
     lock.current = true; setBusy(true); setError(''); setNotice('');
     try {
       const changed = change(current.current.board);
@@ -74,14 +82,16 @@ function TeamCoaching({ teamId, teamName, access, children }: { teamId?: string;
     finally { lock.current = false; if (alive.current) {setBusy(false);if(pending.current){pending.current=false;requestSync.current();}} }
   }, [access, teamId,offline]);
   const restoreImport=useCallback(async(id:string)=>{
-    if(!teamId||!current.current||lock.current||!access||offline)return false;
+    while (boardRead.current) await boardRead.current;
+    if(!alive.current||!teamId||!current.current||lock.current||!access||offline)return false;
+    syncFailed.current=false;
     lock.current=true;setBusy(true);setError('');setNotice('');
     try{
       const result=await supabase.rpc('restore_team_import',{p_team_id:teamId,p_history_id:id,p_revision:current.current.revision});
       if(result.error)throw result.error;
       if(!alive.current)return false;
       const next=normalizeBoard(result.data.board as Board);
-      current.current={board:next,revision:result.data.revision};setBoard(next);setLastSynced(new Date().toISOString());setNotice('Previous stats restored. Lineups, roster and pitching logs kept.');return true;
+      current.current={board:next,revision:result.data.revision};setBoard(next);setLastSynced(new Date().toISOString());setNotice(result.data.roster_restored ? 'Previous stats and import roster changes restored.' : 'Previous stats restored. This restore did not change the roster.');return true;
     }catch(reason){if(alive.current)setError(teamError(reason));if((reason as {code?:string})?.code==='40001')pending.current=true;return false;}
     finally{lock.current=false;if(alive.current){setBusy(false);if(pending.current){pending.current=false;requestSync.current();}}}
   },[teamId,access,offline]);

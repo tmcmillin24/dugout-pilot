@@ -117,7 +117,7 @@ function ImportWorkspace(){
  <GameDetails game={newGameDraft} creating onContinue={game=>{setNewGameDraft(game);setEditingGame(false);setConfirmed(false);}}
    close={()=>{if(selectedGame)selectExistingGame(selectedGame.id);else closePreview();}} cancelLabel={selectedGame?'CHOOSE EXISTING GAME':'CANCEL'}/>
  </>:<View pointerEvents={busy?'none':'auto'} style={c.group}>
- <Text style={ui.rowTitle}>{preview.name}</Text><Text style={ui.body}>{season} · {preview.rows.length} players · {preview.columns.length} stat columns{preview.gamesPlayed!==undefined?` · ${preview.gamesPlayed} games`:''}</Text>
+ <Text style={ui.rowTitle}>Import into {active?.name ?? board.name}</Text><Text style={ui.body}>{preview.name}</Text><Text style={ui.body}>{season} · {preview.rows.length} players · {preview.columns.length} stat columns{preview.gamesPlayed!==undefined?` · ${preview.gamesPlayed} games`:''}</Text>
  <Text style={c.small}>{mode==='season'?'Replaces all currently tracked season totals. Existing game history stays, marked as already included.':newGameDraft?'Creates a new game with this CSV.':'Updates imported stats for the selected game. Pitching logs and lineups stay unchanged.'}</Text>
  {mode==='game'&&<>
   <Choice label="Import into" value={newGameDraft?'new':gameId}

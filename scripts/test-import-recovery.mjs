@@ -58,6 +58,30 @@ await assert.rejects(db.query('select public.save_team_board($1,$2,$3)',[team,re
 await db.query("select public.set_testing_tier($1,'elite')",[team]);
 for(let i=0;i<32;i++){await save({...board,seasonImports:[{id:'s',season:'2026',label:'Season '+i,stats:{p:{batting:{H:i}}}}]});}
 rows=await history();assert.equal(rows.length,30);assert.equal(rows.filter(r=>r.recoverable).length,5);await assert.rejects(db.query('select public.restore_team_import($1,$2,$3)',[team,backup.id,revision]),/no longer/);
+await db.exec('reset role');
+await db.exec(readFileSync(new URL('../supabase/migrations/202611300002_import_roster_recovery.sql',import.meta.url),'utf8'));
+await as(owner);
+next={...board,players:[{id:'real',name:'Real Player',number:'',notes:''}],seasonImports:[],games:[{id:'g',positions:{},pitchers:{},stats:{},lineup:[],importLabel:''}]};await save(next);
+next=structuredClone(board);
+next.players=[{id:'real',name:'Real Player',number:'5',notes:''},{id:'wrong',name:'Wrong Team Player'}];
+next.seasonImports=[{id:'s',season:'2026',importedAt:'2026-11-30T10:00:00Z',fingerprint:'wrong',label:'Wrong team.csv',stats:{wrong:{batting:{H:9}}}}];await save(next);
+const wrongBackup=(await history())[0];
+next=structuredClone(board);next.players[0].notes='Keep this later edit';next.players.push({id:'manual',name:'Manual Player'});
+next.games[0].lineup=['wrong','manual'];next.games[0].positions={C:'wrong',SS:'manual'};
+next.games[0].defenseInnings={1:{C:'wrong',SS:'manual'}};
+next.games[0].pitchers={wrong:{pitches:20},manual:{pitches:10}};await save(next);
+next=structuredClone(board);next.players.push({id:'another',name:'Another Wrong Player'});
+next.games[0].stats={another:{batting:{H:2}}};next.games[0].importLabel='Second wrong game.csv';
+next.games[0].importedAt='2026-11-30T10:10:00Z';next.games[0].importFingerprint='another';await save(next);
+const recovered=(await db.query('select public.restore_team_import($1,$2,$3) result',[team,wrongBackup.id,revision])).rows[0].result;
+assert.equal(recovered.roster_restored,true);
+assert.deepEqual(recovered.board.players,[{id:'real',name:'Real Player',number:'',notes:'Keep this later edit'},{id:'manual',name:'Manual Player'}]);
+assert.deepEqual(recovered.board.seasonImports,[]);
+assert.deepEqual(recovered.board.games[0].lineup,['manual']);
+assert.deepEqual(recovered.board.games[0].positions,{SS:'manual'});
+assert.deepEqual(recovered.board.games[0].defenseInnings,{1:{SS:'manual'}});
+assert.deepEqual(recovered.board.games[0].pitchers,{manual:{pitches:10}});
+assert.deepEqual(recovered.board.games[0].stats,{});
 console.log('PASS import audit capture, accurate filename/actor/count, no history for lineup edits, cross-team and anonymous isolation, Elite restore, revision conflicts, data-preserving restore and bounded retention.');
 await db.close();
 
