@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { AppState, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { Button, Loading, MenuRow, Panel, Screen, Section, StatusMessage, palette, ui } from '@/components/app-ui';
@@ -28,7 +28,8 @@ export default function DirectorScreen(){
  async function nextPage(){if(lock.current)return;lock.current=true;setBusy(true);try{const rows=await listOrganizationTeams(id,page+1);setTeams(previous=>[...previous,...rows.filter(t=>!previous.some(p=>p.team_id===t.team_id))]);setPage(page+1);setMore(rows.length===50);}catch(e){setError(teamError(e));}finally{lock.current=false;setBusy(false);}}
  async function rotate(){if(lock.current)return;lock.current=true;setBusy(true);try{const code=await rotateOrganizationCode(id);setOrg(previous=>previous?{...previous,join_code:code}:previous);setError('');}catch(e){setError(teamError(e));}finally{lock.current=false;setBusy(false);}}
  async function disconnect(){if(!selected||lock.current)return;lock.current=true;setBusy(true);try{await disconnectTeamOrganization(selected);setSelected('');setBoard(null);await refresh();}catch(e){setError(teamError(e));}finally{lock.current=false;setBusy(false);}}
- const team=teams.find(t=>t.team_id===selected),report=board?organizationDevelopment(board,season||seasonKey(board),category):null;
+ const team=teams.find(t=>t.team_id===selected);
+ const report=useMemo(()=>board?organizationDevelopment(board,season||seasonKey(board),category):null,[board,season,category]);
  const seasons=board?[...new Set([seasonKey(board),...(board.seasonImports??[]).map(s=>s.season),...board.games.map(g=>g.statsSeason||g.date?.match(/\b\d{4}\b/)?.[0]||'')].filter(Boolean))].sort().reverse():[];
  const player=report?.rows.find(r=>r.player.id===playerId);
  const filtered=teams.filter(t=>`${t.name} ${t.age} ${t.sport}`.toLowerCase().includes(query.toLowerCase()));
@@ -42,16 +43,42 @@ export default function DirectorScreen(){
   {!!selected&&<Section title={team?.name??'Team development'}><Button secondary onPress={()=>{setSelected('');setBoard(null);setPlayerId('');}}>← All connected teams</Button><StatusMessage text={statsError} error/>{statsLoading&&!board?<Loading/>:statsError?<Button secondary onPress={()=>{setSelected('');}}>Choose team again</Button>:!board?<Text style={ui.body}>This team has not saved its roster or imported stats yet.</Text>:report&&<>
    <ResponsiveColumns minimum={230}><Choice label="Season" value={season||seasonKey(board)} options={seasons.map(s=>({value:s,label:s}))} onChange={value=>{setSeason(value);setPlayerId('');}}/><Choice label="Development area" value={category} options={[{value:'all',label:'All areas'},{value:'batting',label:'Batting'},{value:'pitching',label:'Pitching'},{value:'fielding',label:'Fielding'}]} onChange={value=>setCategory(value as StatGroup|'all')}/></ResponsiveColumns>
    <Text style={ui.body}>{report.source.label} · {report.rows.length} roster players</Text>
-   <Totals board={board} season={report.season}/>
-   <Section title="Development opportunities"><Text style={ui.body}>Up to three players with established statistical signals in this team. Coaching indicators, not age-group benchmarks or mechanical diagnoses.</Text>
-    {report.opportunities.length?report.opportunities.map(row=><Panel key={row.player.id} accent="orange"><MenuRow icon="teams" title={formatPlayerName(row.player.name)} description={`${row.priorities[0].title} · ${row.priorities[0].evidence}`} last onPress={()=>setPlayerId(row.player.id)}/></Panel>):<Panel><View style={ui.inset}><Text style={ui.heading}>No established development flags</Text><Text style={ui.body}>More recorded opportunities may be needed. We do not select a bottom three just to fill the list.</Text></View></Panel>}
+   <Totals source={report.source}/>
+   <Section title="Development opportunities">
+    <Text style={ui.body}>Up to three players per team based on recorded season stats.</Text>
+    {[
+     { title: 'Recommended practice focus', rows: report.opportunities, accent: 'orange' },
+     { title: 'Worth watching', rows: report.earlySignals, accent: 'navy' },
+    ].map(section=>section.rows.length>0&&<View key={section.title} style={{gap:8}}>
+     <Text style={ui.label}>{section.title}</Text>
+     {section.rows.map(({player,focus})=><Panel key={player.id} accent={section.accent==='orange'?'orange':'navy'}>
+      <MenuRow icon="teams" title={formatPlayerName(player.name)} description={`${focus.title} · ${focus.evidence}`} last onPress={()=>setPlayerId(player.id)}/>
+     </Panel>)}
+    </View>)}
+    {!report.opportunities.length&&!report.earlySignals.length&&<Panel><View style={ui.inset}>
+     <Text style={ui.heading}>No practice signals in this view yet</Text>
+     <Text style={ui.body}>Open a player’s detail to see their recorded counts.</Text>
+    </View></Panel>}
+    {report.collectingPlayers>0&&<Text style={ui.body}>Collect more data · {report.collectingPlayers} {report.collectingPlayers===1?'player needs':'players need'} more data in at least one area.</Text>}
    </Section>
    <Choice label="Player detail" value={playerId} options={[{value:'',label:'Choose any player'},...board.players.map(p=>({value:p.id,label:`${p.number?'#'+p.number+' ':''}${formatPlayerName(p.name)}`}))]} onChange={setPlayerId}/>
-   {player&&<Panel accent="navy"><View style={ui.inset}><Text style={ui.heading}>{player.player.name}</Text><Text style={ui.body}>{player.report.summary}</Text>{player.report.priorities.map(f=><View key={f.key} style={{gap:6,paddingVertical:10,borderBottomWidth:1,borderColor:palette.line}}><Text style={ui.rowTitle}>{f.title}{f.early?' · Early signal':''}</Text><Text style={ui.body}>{f.evidence}</Text><Text style={ui.body}>{f.drill}</Text><Text style={ui.body}>{f.track}</Text></View>)}{player.report.missing.map(m=><Text key={m} style={ui.body}>{m}</Text>)}
+   {player&&<Panel accent="navy"><View style={ui.inset}>
+    <Text style={ui.heading}>{player.player.name}</Text>
+    {player.assessments.map(f=><View key={f.group} style={{gap:6,paddingVertical:10,borderBottomWidth:1,borderColor:palette.line}}>
+     <Text style={ui.label}>{developmentStatus[f.status]}</Text>
+     <Text style={ui.rowTitle}>{f.title}</Text>
+     <Text style={ui.body}>{f.evidence}</Text>
+     {(f.status==='watch'||f.status==='recommended')&&<>
+      <Text style={ui.body}>{f.drill}</Text>
+      <Text style={ui.body}>{f.track}</Text>
+     </>}
+    </View>)}
     {(['batting','pitching','fielding'] as const).filter(g=>category==='all'||g===category).map(g=><View key={g} style={{gap:8}}><Text style={ui.label}>{g.toUpperCase()} · IMPORTED STATISTICS</Text><View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{availableColumns({p:player.stat??{}},g).map(key=><View key={key} style={{minWidth:90,flexGrow:1,padding:10,backgroundColor:'#ECF3F7',borderRadius:6}}><Text style={ui.label}>{key}</Text><Text style={ui.rowTitle}>{formatStat(statValue(player.stat,g,key),key)}</Text></View>)}</View></View>)}
    </View></Panel>}
   </>}<Button secondary disabled={busy} onPress={()=>{void disconnect();}}>Remove team from organization</Button></Section>}
   </>}
  </Screen>;
 }
-function Totals({board,season}:{board:Board;season:string}){const report=organizationDevelopment(board,season),t=teamSummary(report.source.stats,report.source.eraInnings);return <Panel><View style={[ui.inset,{flexDirection:'row',flexWrap:'wrap'}]}>{[{label:'AVG',value:formatStat(t.avg,'AVG')},{label:'HITS',value:t.hits??'—'},{label:'RUNS',value:t.runs??'—'},{label:'ERA',value:formatStat(t.era,'ERA')}].map(m=><View key={m.label} style={{flex:1,minWidth:80,gap:6}}><Text style={ui.label}>{m.label}</Text><Text style={ui.heading}>{m.value}</Text></View>)}</View></Panel>;}
+const developmentStatus = { recommended: 'Recommended practice focus', watch: 'Worth watching', collect: 'Collect more data', clear: 'No practice signal' };
+
+function Totals({source}:{source:ReturnType<typeof organizationDevelopment>['source']}){const t=teamSummary(source.stats,source.eraInnings);return <Panel><View style={[ui.inset,{flexDirection:'row',flexWrap:'wrap'}]}>{[{label:'AVG',value:formatStat(t.avg,'AVG')},{label:'HITS',value:t.hits??'—'},{label:'RUNS',value:t.runs??'—'},{label:'ERA',value:formatStat(t.era,'ERA')}].map(m=><View key={m.label} style={{flex:1,minWidth:80,gap:6}}><Text style={ui.label}>{m.label}</Text><Text style={ui.heading}>{m.value}</Text></View>)}</View></Panel>;}
