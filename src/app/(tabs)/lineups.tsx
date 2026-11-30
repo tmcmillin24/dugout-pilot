@@ -51,13 +51,19 @@ function LineupBoard({ board,scroll,initialMode }: { board: Board;scroll:Batting
 type GameProps = { board: Board; game: Game; update: (change: (g: Game) => Game) => Promise<boolean> };
 function Defense({ board, game, update }: GameProps) {
   const { commit, writable } = useCoaching();
-  const [position, setPosition] = useState<string | null>(null);
+  const [position, setPosition] = useState<typeof POSITIONS[number] | null>(null);
   const {active}=useTeams();const limit=defenseLimit(active);
   const [slot, setSlot] = useState('defense-1');
   const [inning, setInning] = useState(String((game.defenseTrackingInning ?? 0) + 1));
   const [confirm, setConfirm] = useState(false);
   const [problem, setProblem] = useState('');
-  const options = [{ value: '', label: 'Unassigned' }, ...(position ? playersForPosition(board.players,position as typeof POSITIONS[number]) : []).map(p => ({ value: p.id, label: `${p.number ? `#${p.number} ` : ''}${formatPlayerName(p.name)}` }))];
+  const eligiblePlayers = position ? playersForPosition(board.players, position) : [];
+  const assignedElsewhere = new Set(Object.entries(game.positions)
+    .filter(([assignedPosition]) => assignedPosition !== position).map(([, id]) => id));
+  const availablePlayers = eligiblePlayers.filter(player => !assignedElsewhere.has(player.id));
+  const options = [{ value: '', label: 'Unassigned' }, ...availablePlayers.map(p => ({
+    value: p.id, label: `${p.number ? `#${p.number} ` : ''}${formatPlayerName(p.name)}`,
+  }))];
   const inningNumber = Number(inning);
   const recorded = game.defenseInnings?.[inningNumber];
   const bench = board.players.filter(p => !Object.values(game.positions).includes(p.id));
@@ -86,7 +92,12 @@ function Defense({ board, game, update }: GameProps) {
     <Choice label="Defensive lineup" value={defensiveMode(game, board.defensiveLineups)} options={[{ value: 'manual', label: 'Custom defense' }, ...board.defensiveLineups.slice(0,limit).map(l => ({ value: l.id, label: `${l.name} · P: ${playerName(board, l.positions.P)}` }))]} disabled={!writable} onChange={id => { const lineup = board.defensiveLineups.find(l => l.id === id); if (lineup) void update(g => applyDefensiveLineup(g, lineup, board.players)); else void update(g => ({ ...g, defensiveLineupId: 'manual' })); }} />
     {landscape?<View key="landscape-defense" style={{flexDirection:'row',alignItems:'stretch',gap:22}}><View style={{flex:0.4,minWidth:0,gap:16}}>{field}<View style={{marginTop:'auto'}}>{saveControls}</View></View><View style={{flex:0.6,minWidth:0,gap:20}}><ResponsiveColumns minimum={210} gap={16}><View style={c.group}>{inningsList}</View><View style={c.group}>{benchList}</View></ResponsiveColumns><View style={{marginTop:'auto'}}>{outingControls}</View></View></View>:<ResponsiveColumns key="portrait-defense" stretch><View style={[c.group,{flexGrow:1,justifyContent:'space-between'}]}>{field}{saveControls}{outingControls}</View><View style={[c.group,{flexGrow:1,justifyContent:'space-between'}]}>{inningsList}{benchList}</View></ResponsiveColumns>}
 
-    <Sheet title={`${position ?? ''} assignment`} open={position !== null} onClose={() => setPosition(null)}>{options.map(p => <Pressable key={p.value} accessibilityRole="button" disabled={!writable} onPress={() => { if (position) void update(g => ({ ...g, positions: assignPosition(g.positions, position, p.value), defensiveLineupId: 'manual' })).then(ok => { if (ok) setPosition(null); else setProblem('Assignment was not saved. Close and check the team message.'); }); }} style={c.option}><Text style={ui.rowTitle}>{p.label}</Text></Pressable>)}{!board.players.some(p => position && p.positions?.includes(position as typeof POSITIONS[number])) && <><Text style={ui.body}>No players have this position listed yet. Add playable positions in Roster.</Text><Button secondary onPress={() => { setPosition(null); router.push('/roster'); }}>OPEN ROSTER</Button></>}<StatusMessage text={problem} error /></Sheet>
+    <Sheet title={`${position ?? ''} assignment`} open={position !== null} onClose={() => setPosition(null)}>{options.map(p => <Pressable key={p.value} accessibilityRole="button" disabled={!writable} onPress={() => { if (position) void update(g => {
+      if (p.value && Object.entries(g.positions).some(([slot, id]) => slot !== position && id === p.value)) {
+        throw new Error('That player is already assigned at another position.');
+      }
+      return { ...g, positions: assignPosition(g.positions, position, p.value), defensiveLineupId: 'manual' };
+    }).then(ok => { if (ok) setPosition(null); else setProblem('Assignment was not saved. Close and check the team message.'); }); }} style={c.option}><Text style={ui.rowTitle}>{p.label}</Text></Pressable>)}{eligiblePlayers.length === 0 && <><Text style={ui.body}>No players have this position listed yet. Add playable positions in Roster.</Text><Button secondary onPress={() => { setPosition(null); router.push('/roster'); }}>OPEN ROSTER</Button></>}{eligiblePlayers.length > 0 && availablePlayers.length === 0 && <Text style={ui.body}>All eligible players are assigned elsewhere. Unassign a player first to move them here.</Text>}<StatusMessage text={problem} error /></Sheet>
     <Sheet title={recorded ? `Replace inning ${inning}?` : `Record inning ${inning}?`} open={confirm} onClose={() => setConfirm(false)}><Text style={ui.body}>{recorded ? 'This replaces the previously confirmed assignments for this inning.' : 'This records one field inning for each assigned player. Choosing a lineup alone never adds innings.'}</Text>{POSITIONS.map(pos => <Text key={pos} style={ui.rowTitle}>{pos} · {playerName(board, game.positions[pos])}</Text>)}<Button disabled={!writable} onPress={() => { void update(g => recordFieldInning(g, inningNumber)).then(ok => { if (ok) { setConfirm(false); setInning(String(inningNumber + 1)); } else setProblem('Outing was not saved. Close and check the team message.'); }); }}>{recorded ? 'REPLACE OUTING' : 'RECORD OUTING'}</Button><StatusMessage text={problem} error /></Sheet>
   </>;
 }
