@@ -113,7 +113,7 @@ function ImportWorkspace(){
  {positionRow===row.id&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{POSITIONS.map(pos=><Toggle key={pos} label={pos} selected={row.positions.includes(pos)} onPress={()=>changeRow(row.id,{positions:row.positions.includes(pos)?row.positions.filter(p=>p!==pos):[...row.positions,pos]})}/>)}</View>}
  </View>)}
  <Toggle label="Add reviewed positions to existing players (keep their current positions)" selected={mergePositions} onPress={()=>{setMergePositions(!mergePositions);setConfirmed(false);}}/>
- <Text style={c.small}>{count} included · {preview.rows.filter(r=>r.playerId===NEW_PLAYER).length} new · {preview.rows.filter(r=>!r.playerId).length} skipped. Existing names and jersey numbers stay; missing jersey numbers are filled from the CSV.</Text>
+ <Text style={c.small}>{count} included · {preview.rows.filter(r=>r.playerId===NEW_PLAYER).length} new · {preview.rows.filter(r=>!r.playerId).length} skipped. Confirmed matches can fill in an incomplete roster name or missing jersey number.</Text>
  <Toggle label="I reviewed the players, positions, season and import destination" selected={confirmed} onPress={()=>setConfirmed(!confirmed)}/>
  <Button disabled={!writable||!confirmed||!count||(mode==='game'&&!newGameDraft&&!selectedGame)||preview.rows.some(r=>r.playerId===REVIEW_PLAYER)} onPress={()=>{void apply();}}>{busy?'SAVING…':'CONFIRM IMPORT'}</Button>
  </View>)}</Sheet>

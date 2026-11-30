@@ -7,6 +7,11 @@ export type ImportRow = { id:string;name:string;number:string;stats:Stat;positio
 export type ParsedImport={rows:ImportRow[];columns:StatColumn[];warnings:string[];gamesPlayed?:number};
 const norm=(v:string)=>v.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const nameParts=(name:string)=>name.trim().replace(/,/g,' ').split(/\s+/);
+const legacyNameMatch=(short:string,full:string)=>{
+ const parts=nameParts(full),legacy=nameParts(short);
+ return legacy.length===1&&parts.length>=2&&!!norm(legacy[0])&&
+  (norm(legacy[0])===norm(parts[0])||norm(legacy[0])===norm(parts.at(-1)??''));
+};
 const initialKey=(name:string)=>{const parts=nameParts(name);return norm(parts[0]?.[0]??'')+':'+norm(parts.slice(1).join(' '));};
 export function matchPlayer(name:string,number:string,players:Player[]) {
  const exact=players.filter(p=>norm(p.name)===norm(name));
@@ -16,6 +21,11 @@ export function matchPlayer(name:string,number:string,players:Player[]) {
  const byNumber=candidates.filter(p=>number&&norm(p.number)===norm(number));
  if(byNumber.length===1)return {playerId:byNumber[0].id,ambiguous:false,matchNote:'Name and jersey matched'};
  if(candidates.length)return {playerId:REVIEW_PLAYER,ambiguous:true,matchNote:'Similar name or changed jersey — choose the player'};
+ const partial=players.filter(p=>legacyNameMatch(p.name,name));
+ if(partial.length){
+  const names=partial.slice(0,3).map(p=>p.number?`#${p.number} ${p.name}`:p.name).join(', ');
+  return {playerId:REVIEW_PLAYER,ambiguous:true,matchNote:`Possible roster match: ${names}${partial.length>3?' and others':''}. Confirm the player before importing.`};
+ }
  return {playerId:NEW_PLAYER,ambiguous:false,matchNote:'Add new player'};
 }
 export function csvRows(text: string): string[][] {
@@ -104,7 +114,8 @@ export function applyStatsImport(board:Board,request:ImportRequest,newId:()=>str
   const id=newId();players.push({id,name:row.name,number:row.number,bats:'',throws:'',notes:'',positions:row.positions});return {...row,playerId:id};
  });
  const stats=compileStatsImport(mapped,players);
- const updatedPlayers=players.map(p=>{const row=mapped.find(r=>r.playerId===p.id);return row?{...p,number:p.number||row.number,positions:request.mergePositions?[...new Set([...(p.positions??[]),...row.positions])]:p.positions}:p;});
+ const updatedPlayers=players.map(p=>{const row=mapped.find(r=>r.playerId===p.id);const fillName=row&&legacyNameMatch(p.name,row.name)&&!players.some(other=>other.id!==p.id&&norm(other.name)===norm(row.name));
+ return row?{...p,name:fillName?row.name:p.name,number:p.number||row.number,positions:request.mergePositions?[...new Set([...(p.positions??[]),...row.positions])]:p.positions}:p;});
  if(request.mode==='season')return {...board,players:updatedPlayers,statsSeason:request.season,games:board.games.map(g=>(g.statsSeason||g.date?.match(/\b(\d{4})\b/)?.[1])===request.season&&!!g.importLabel?{...g,statsContribution:'included' as const}:g),seasonImports:[...(board.seasonImports??[]).filter(s=>s.season!==request.season),{id:existing?.id??newId(),season:request.season,label:request.label,fingerprint:request.fingerprint,importedAt:request.importedAt,stats,columns:request.columns,eraInnings:request.eraInnings,gamesPlayed:request.gamesPlayed,coveredGameIds:board.games.filter(g=>(g.statsSeason||g.date?.match(/\b(\d{4})\b/)?.[1])===request.season&&g.importLabel).map(g=>g.id)}]};
  if(!board.games.some(g=>g.id===request.gameId))throw new Error('The selected game no longer exists.');
  return {...board,players:updatedPlayers,statsSeason:request.season,games:board.games.map(g=>g.id===request.gameId?{...g,stats,statsSeason:request.season,statsContribution:request.contribution??suggestedContribution(board,g.id,request.season),eraInnings:request.eraInnings,statColumns:request.columns,importedAt:request.importedAt,importLabel:request.label,importFingerprint:request.fingerprint}:g)};

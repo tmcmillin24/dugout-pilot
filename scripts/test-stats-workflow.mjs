@@ -124,3 +124,41 @@ assert.equal(elite.suggestPitchingPlan(staffBoard,staffBoard.games[0],[]).length
 staffBoard.games.push({...seed.games[0],id:'previous',date:'2026-11-02',pitchers:{one:{innings:'4',pitches:50}}});
 assert.equal(elite.suggestPitchingPlan(staffBoard,staffBoard.games[0],planIds).includes('one'),false);
 console.log('PASS generated staff reserves strongest remaining closer, honors availability, handles one/two pitchers and excludes recorded rest violations.');
+
+const {removeRosterPlayer}=load('src/lib/coaching/roster.ts');
+const legacy={...imported.players[0],name:'Colton'};
+const legacyBoard={...imported,players:[legacy,imported.players[1]]};
+const reviewed=csv.parseDetailedImport(fixture,legacyBoard.players);
+assert.equal(reviewed.rows[0].playerId,csv.REVIEW_PLAYER);
+assert.match(reviewed.rows[0].matchNote,/Colton/);
+assert.equal(csv.matchPlayer('Colton Smith','25',[{...legacy,name:'Smith'}]).playerId,csv.REVIEW_PLAYER);
+assert.equal(csv.matchPlayer('Colton Smith','25',[{...legacy,name:'James Smith'}]).playerId,csv.NEW_PLAYER);
+assert.equal(csv.matchPlayer('Colton Smith','25',[legacy,imported.players[0]]).playerId,imported.players[0].id);
+const confirmed=reviewed.rows.map((row,index)=>index===0?{...row,playerId:legacy.id}:row);
+const updated=csv.applyStatsImport(legacyBoard,{...request,rows:confirmed,fingerprint:'legacy-reviewed'},()=>`legacy-${++serial}`);
+assert.equal(updated.players.length,2);
+assert.equal(updated.players[0].name,'Colton Smith');
+assert.equal(updated.players[0].id,legacy.id);
+
+const [removed,kept]=added.players.map(p=>p.id);
+const rosterGame={...added.games[0],lineup:[removed,kept],lastBatterId:removed,pitchingPlan:[removed,kept],
+ positions:{P:removed,C:kept},defenseInnings:{1:{P:removed,C:kept}},pitchers:{[removed]:{innings:'1',pitches:12},[kept]:{innings:'1',pitches:15}}};
+const rosterBoard={...added,games:[rosterGame],defensiveLineups:[{id:'defense-1',positions:rosterGame.positions}],
+ practicePlans:[{id:'practice',attendeeIds:[removed,kept]}]};
+const cleaned=removeRosterPlayer(rosterBoard,removed);
+assert.equal(cleaned.players.length,1);
+assert.equal(cleaned.games[0].lineup.join(),kept);
+assert.equal(cleaned.games[0].lastBatterId,undefined);
+assert.equal(cleaned.games[0].pitchingPlan.join(),kept);
+assert.equal(cleaned.games[0].defenseInnings[1].P,undefined);
+assert.equal(cleaned.games[0].defenseInnings[1].C,kept);
+assert.equal(cleaned.defensiveLineups[0].positions.P,undefined);
+assert.equal(cleaned.games[0].pitchers[removed],undefined);
+assert.equal(cleaned.games[0].pitchers[kept].pitches,15);
+assert.equal(cleaned.games[0].stats[removed],undefined);
+assert.equal(cleaned.seasonImports[0].stats[removed],undefined);
+assert.ok(cleaned.seasonImports[0].stats[kept]);
+assert.equal(cleaned.practicePlans[0].attendeeIds.join(),kept);
+assert.ok(rosterBoard.games[0].stats[removed]);
+assert.equal(removeRosterPlayer(cleaned,removed),cleaned);
+console.log('PASS: confirmed partial-name matching preserves roster identity, and player deletion removes only that player’s active records.');
