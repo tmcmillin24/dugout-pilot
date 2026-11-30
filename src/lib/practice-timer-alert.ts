@@ -1,16 +1,46 @@
 import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
+import * as Speech from 'expo-speech';
+import { AppState, Platform } from 'react-native';
 
 const sound = 'practice-timer.wav';
-const channel = 'practice-timer';
+const channel = 'practice-timer-bell';
+const bellPlaybackMs = 1100;
 const pending = new Map<string, Promise<boolean>>();
 
 export function supportsPracticeAlerts() {
   return Platform.OS === 'ios' || Platform.OS === 'android';
 }
 
+export function listenForPracticeAnnouncements(userId: string) {
+  // iOS speech follows the silent switch. Android media speech does not.
+  if (Platform.OS !== 'ios') return;
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const subscription = Notifications.addNotificationReceivedListener(notification => {
+    if (AppState.currentState !== 'active') return;
+    const { identifier, content } = notification.request;
+    if (!identifier.startsWith(`dugout:practice:${userId}:`)) return;
+    const { nextDrillTitle } = content.data ?? {};
+    if (typeof nextDrillTitle !== 'string' || !nextDrillTitle.trim()) return;
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      if (AppState.currentState === 'active') Speech.speak(nextDrillTitle.trim());
+    }, bellPlaybackMs);
+    timers.add(timer);
+  });
+  const appState = AppState.addEventListener('change', state => {
+    if (state === 'active') return;
+    timers.forEach(clearTimeout);
+    timers.clear();
+  });
+  return () => {
+    subscription.remove();
+    appState.remove();
+    timers.forEach(clearTimeout);
+  };
+}
+
 /** Serialize replacement and cancellation for a practice draft on this device. */
-export function updatePracticeAlert(id: string, deadline: number | null, phaseTitle?: string) {
+export function updatePracticeAlert(id: string, deadline: number | null, phaseTitle?: string, nextDrillTitle?: string) {
   if (!supportsPracticeAlerts()) return Promise.resolve(false);
 
   const prior = pending.get(id);
@@ -40,7 +70,8 @@ export function updatePracticeAlert(id: string, deadline: number | null, phaseTi
       identifier: id,
       content: {
         title: 'Practice timer finished',
-        body: phaseTitle ? `${phaseTitle} is complete.` : 'Time for the next practice block.',
+        body: nextDrillTitle ? `Next: ${nextDrillTitle}` : phaseTitle ? `${phaseTitle} is complete.` : 'Practice block complete.',
+        data: nextDrillTitle ? { nextDrillTitle } : undefined,
         sound,
       },
       trigger: {

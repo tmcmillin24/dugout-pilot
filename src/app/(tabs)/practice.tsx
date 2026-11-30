@@ -59,7 +59,7 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
     if (!expired && previous.deadline !== next.deadline && supportsPracticeAlerts()) {
       const alertId = `${storageKey}:timer`;
       const phaseTitle = plan?.phases[next.phase]?.title;
-      void updatePracticeAlert(alertId, next.deadline, phaseTitle).then(scheduled => {
+      void updatePracticeAlert(alertId, next.deadline, phaseTitle, plan?.phases[next.phase + 1]?.title).then(scheduled => {
         if (next.deadline && !scheduled && next.deadline > Date.now() && latest.current.deadline === next.deadline) {
           setAlertStatus('Timer running. Enable notifications in device settings for the finish alert.');
         }
