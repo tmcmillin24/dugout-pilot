@@ -64,13 +64,13 @@ function ImportWorkspace(){
  }
  function changeRow(id:string,change:Partial<ImportRow>){setPreview(p=>p?{...p,rows:p.rows.map(r=>r.id===id?{...r,...change}:r)}:p);setConfirmed(false);}
  async function chooseFile(){if(!hasPlan(active,'elite')||lock.current)return;lock.current=true;setPicking(true);setError('');setNotice('');try{
-  const result=await DocumentPicker.getDocumentAsync({type:['text/csv','text/comma-separated-values','application/csv','application/vnd.ms-excel','text/plain'],copyToCacheDirectory:true,multiple:false,base64:false});
-  if(result.canceled)return;const asset=result.assets[0];if((asset.size??0)>1000000)throw new Error('Choose a CSV under 1 MB.');if(!/\.csv$/i.test(asset.name))throw new Error('Choose a CSV, not a PDF or Excel workbook.');
+  const result=await DocumentPicker.getDocumentAsync({type:'*/*',copyToCacheDirectory:true,multiple:false,base64:false});
+  if(result.canceled)return;const asset=result.assets[0];if((asset.size??0)>1000000)throw new Error('Choose a CSV under 1 MB.');
   const text=Platform.OS==='web'&&asset.file?await asset.file.text():await new File(asset.uri).text();
   const parsed=parseDetailedImport(text,board!.players);const fingerprint=await digestStringAsync(CryptoDigestAlgorithm.SHA256,text.replace(/^\uFEFF/,'').replace(/\r\n/g,'\n').trim());
   if(mode==='game'&&((parsed.gamesPlayed??0)>1||parsed.rows.some(r=>(r.stats.batting?.GP??0)>1||(r.stats.pitching?.GP??0)>1)))throw new Error('This CSV includes multiple games. Select Season, or export stats filtered to one game.');
   setEraInnings(inferEraInnings(Object.fromEntries(parsed.rows.map(r=>[r.id,r.stats])))??6);setContribution(suggestedContribution(board!,gameId,season));
-  setPreview({...parsed,name:asset.name,fingerprint});setConfirmed(false);setMergePositions(false);
+  setPreview({...parsed,name:asset.name?.trim()||'CSV import',fingerprint});setConfirmed(false);setMergePositions(false);
   if(mode==='game'){
    const matchingGame=board!.games.find(game=>game.importFingerprint===fingerprint);
    if(matchingGame)selectExistingGame(matchingGame.id);
