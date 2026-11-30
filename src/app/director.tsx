@@ -10,7 +10,7 @@ import { DirectorPlayerProfile } from '@/components/director-player-profile';
 import { Choice, Sheet, c } from '@/components/coaching-ui';
 import { ResponsiveColumns } from '@/components/responsive-columns';
 import { listOrganizations, listOrganizationTeams, organizationTeamStats, rotateOrganizationCode, deleteOrganization, disconnectTeamOrganization, type Organization, type OrganizationTeam } from '@/lib/organizations';
-import { organizationDevelopment } from '@/lib/organizations/development';
+import { developmentSignalLabel, organizationDevelopment } from '@/lib/organizations/development';
 import type { Board } from '@/lib/coaching/board';
 import { formatStat, groupLabels, importedGameSeason, seasonKey, teamSummary, type StatGroup } from '@/lib/coaching/stat-data';
 import { teamError } from '@/lib/teams';
@@ -141,7 +141,7 @@ export default function DirectorScreen(){
         </View>
         {signals.length?signals.map(({player,focus})=><Pressable key={player.id} accessibilityRole="button"
          onPress={()=>openPlayer(player.id,area)} style={({pressed})=>[styles.signal,pressed&&ui.dim]}>
-         <Text style={[styles.signalLabel,focus.status==='recommended'&&styles.recommended]}>{focus.status==='recommended'?'FOLLOW UP':'WORTH WATCHING'}</Text>
+         <Text style={[styles.signalLabel,focus.status==='recommended'&&styles.recommended]}>{developmentSignalLabel(focus.status).toUpperCase()}</Text>
          <View style={styles.signalTitle}><Text style={[ui.rowTitle,ui.flex]}>{player.name}</Text><Icon name="arrow" size={14}/></View>
          <Text style={ui.heading}>{focus.title}</Text>
          <Text style={ui.label}>{focus.evidence}</Text>

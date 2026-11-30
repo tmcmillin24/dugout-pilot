@@ -1,7 +1,7 @@
 import type { Board, Stat } from '../coaching/board';
 import { formatOuts, groupLabels, inningsOuts, seasonKey, statsSource, statValue, type StatGroup } from '../coaching/stat-data';
 
-type Sample = { count: number; chances: number };
+type Sample = { count: number; chances: number; reportedRate?: boolean };
 type Skill = {
   group: StatGroup;
   title: string;
@@ -29,6 +29,13 @@ function onBaseCounts(stat: Stat | undefined) {
   return { count: ab - hits + sacrificeFlies, chances: ab + walks + hitByPitch + sacrificeFlies };
 }
 
+function reportedBattingRate(stat: Stat | undefined, metric: 'AVG' | 'OBP', workloadKey: 'AB' | 'PA'): Sample | undefined {
+  const rate = statValue(stat, 'batting', metric);
+  const chances = statValue(stat, 'batting', workloadKey);
+  if (rate === undefined || rate < 0 || rate > 1 || chances === undefined || !Number.isSafeInteger(chances) || chances <= 0) return undefined;
+  return { count: (1 - rate) * chances, chances, reportedRate: true };
+}
+
 function perInning(stat: Stat | undefined, keys: string[]) {
   const outs = inningsOuts(statValue(stat, 'pitching', 'IP'));
   const totals = keys.map(key => statValue(stat, 'pitching', key));
@@ -44,16 +51,20 @@ const skills: Skill[] = [
   },
   {
     group: 'batting', title: 'Getting on base', target: 0.65, peerGap: 0.12, early: 6, established: 20,
-    sample: onBaseCounts,
-    evidence: ({ count, chances }) => `${chances - count} times on base / ${chances} chances · ${(1 - count / chances).toFixed(3)} OBP`,
+    sample: stat => onBaseCounts(stat) ?? reportedBattingRate(stat, 'OBP', 'PA'),
+    evidence: ({ count, chances, reportedRate }) => reportedRate
+      ? `${(1 - count / chances).toFixed(3)} OBP · ${chances} plate appearances`
+      : `${chances - count} times on base / ${chances} chances · ${(1 - count / chances).toFixed(3)} OBP`,
   },
   {
     group: 'batting', title: 'Getting hits', target: 0.75, peerGap: 0.12, early: 6, established: 20,
     sample: stat => {
       const sample = counts(stat, 'batting', 'H', 'AB');
-      return sample && { count: sample.chances - sample.count, chances: sample.chances };
+      return sample ? { count: sample.chances - sample.count, chances: sample.chances } : reportedBattingRate(stat, 'AVG', 'AB');
     },
-    evidence: ({ count, chances }) => `${chances - count} hits / ${chances} at-bats · ${(1 - count / chances).toFixed(3)} AVG`,
+    evidence: ({ count, chances, reportedRate }) => reportedRate
+      ? `${(1 - count / chances).toFixed(3)} AVG · ${chances} at-bats`
+      : `${chances - count} hits / ${chances} at-bats · ${(1 - count / chances).toFixed(3)} AVG`,
   },
   {
     group: 'pitching', title: 'Pitching command', target: 0.15, peerGap: 0.08, early: 6, established: 20,
@@ -82,7 +93,7 @@ const skills: Skill[] = [
   },
 ];
 
-type Assessment = { group: StatGroup; title: string; status: 'recommended' | 'watch' | 'collect' | 'clear'; score: number; evidence: string };
+type Assessment = { group: StatGroup; title: string; status: 'recommended' | 'watch' | 'check-in' | 'collect' | 'clear'; score: number; evidence: string };
 
 function assessSkill(skill: Skill, sample: Sample | undefined, peerRate?: number): Assessment {
   const base = { group: skill.group, title: skill.title, score: 0, evidence: '' };
@@ -127,10 +138,48 @@ export function organizationDevelopment(board: Board, season = seasonKey(board),
       return focus ? [{ player: row.player, focus }] : [];
     }).sort((a, b) => compareSignals(a.focus, b.focus) ||
       a.player.name.localeCompare(b.player.name) || a.player.id.localeCompare(b.player.id)).slice(0, 2);
+    if (area === 'batting' && !signals.length) {
+      const checkIn = battingCheckIn(rows);
+      if (checkIn) {
+        checkIn.row.assessments.push(checkIn.focus);
+        signals.push({ player: checkIn.row.player, focus: checkIn.focus });
+      }
+    }
     const hasEnoughData = rows.some(row => row.assessments.some(assessment => assessment.group === area && assessment.status === 'clear'));
     return { area, signals, hasEnoughData };
   });
   return { source, rows, areas, season };
+}
+
+type DevelopmentRow = { player: Board['players'][number]; stat: Stat | undefined; assessments: Assessment[] };
+
+/** Suggest one conversation when there is a measurable team-relative gap, but no stronger batting signal. */
+function battingCheckIn(rows: DevelopmentRow[]) {
+  let best: { row: DevelopmentRow; focus: Assessment } | undefined;
+  for (const skill of skills.filter(skill => skill.group === 'batting')) {
+    const qualified = rows.flatMap(row => {
+      const sample = skill.sample(row.stat);
+      return sample && sample.chances >= skill.established ? [{ row, sample, rate: sample.count / sample.chances }] : [];
+    });
+    if (qualified.length < 2) continue;
+    qualified.sort((a, b) => b.rate - a.rate || b.sample.chances - a.sample.chances || a.row.player.id.localeCompare(b.row.player.id));
+    const [candidate, ...peers] = qualified;
+    const peerRate = peers.reduce((sum, peer) => sum + peer.rate, 0) / peers.length;
+    const gap = candidate.rate - peerRate;
+    if (gap < 0.025) continue;
+    const score = gap / skill.peerGap;
+    if (!best || score > best.focus.score) {
+      best = { row: candidate.row, focus: {
+        group: 'batting', title: skill.title, status: 'check-in', score,
+        evidence: `${skill.evidence(candidate.sample)} · ${(gap * 100).toFixed(1)} percentage points behind comparable teammates`,
+      } };
+    }
+  }
+  return best;
+}
+
+export function developmentSignalLabel(status: Assessment['status']) {
+  return status === 'recommended' ? 'Coaching follow-up' : status === 'check-in' ? 'Batting check-in' : 'Worth watching';
 }
 
 function compareSignals(a: Assessment, b: Assessment) {
@@ -138,5 +187,5 @@ function compareSignals(a: Assessment, b: Assessment) {
 }
 
 export function strongestDevelopmentSignals(assessments: Assessment[]) {
-  return assessments.filter(a => a.status === 'recommended' || a.status === 'watch').sort(compareSignals);
+  return assessments.filter(a => a.status === 'recommended' || a.status === 'watch' || a.status === 'check-in').sort(compareSignals);
 }

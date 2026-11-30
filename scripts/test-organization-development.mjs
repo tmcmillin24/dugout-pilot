@@ -57,6 +57,18 @@ const peerReview=area(organizationDevelopment(peerBoard),'batting').signals[0];
 assert.equal(peerReview.player.id,'contact');
 assert.equal(peerReview.focus.status,'watch');
 assert.match(peerReview.focus.evidence,/team peers/);
+const strongTeam={...board,seasonImports:[{...board.seasonImports[0],stats:{
+ contact:{batting:{PA:130,AB:120,AVG:.520,OBP:.540,SO:12}},
+ small:{batting:{PA:130,AB:120,AVG:.565,OBP:.590,SO:10}},
+ healthy:{batting:{PA:130,AB:120,AVG:.580,OBP:.600,SO:9}},
+}}]};
+const strongReview=area(organizationDevelopment(strongTeam),'batting').signals;
+assert.equal(strongReview.length,1);
+assert.equal(strongReview[0].player.id,'contact');
+assert.equal(strongReview[0].focus.status,'check-in');
+assert.match(strongReview[0].focus.evidence,/OBP|AVG/);
+assert.doesNotMatch(strongReview[0].focus.evidence,/times on base/,'rounded exports cannot invent hit or on-base counts');
+assert.equal(area(organizationDevelopment(contactBoard({PA:200,SO:3})),'batting').signals.length,0,'one qualified hitter cannot be compared to team peers');
 const added={id:'g',date:'2026-10-02',statsSeason:'2026',statsContribution:'add',importLabel:'Game',importedAt:'2026-10-02',stats:{contact:{batting:{PA:10,AB:8,H:2,TB:2,SO:5,BB:1}}}};
 report=organizationDevelopment({...board,games:[added]});assert.equal(report.source.stats.contact.batting.PA,40);assert.equal(organizationDevelopment({...board,games:[{...added,statsContribution:'included'}]}).source.stats.contact.batting.PA,30);
 // Team size never caps at twelve.

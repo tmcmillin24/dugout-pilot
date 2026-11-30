@@ -4,7 +4,7 @@ import { Button, Panel, palette, ui } from './app-ui';
 import { c } from './coaching-ui';
 import { DisplayText } from './sports-type';
 import { availableColumns, formatStat, groupLabels, statValue, type StatGroup } from '@/lib/coaching/stat-data';
-import { strongestDevelopmentSignals, type organizationDevelopment } from '@/lib/organizations/development';
+import { developmentSignalLabel, strongestDevelopmentSignals, type organizationDevelopment } from '@/lib/organizations/development';
 
 type PlayerReport = ReturnType<typeof organizationDevelopment>['rows'][number];
 
@@ -73,7 +73,7 @@ export function DirectorPlayerProfile({ report, season, initialGroup, onChoosePl
       </View>)}
     </View>
     {signals.map(focus => <Panel key={focus.title} accent={focus.status === 'recommended' ? 'orange' : 'navy'}><View style={ui.inset}>
-      <Text style={ui.label}>{focus.status === 'recommended' ? 'Coaching follow-up' : 'Worth watching'}</Text>
+      <Text style={ui.label}>{developmentSignalLabel(focus.status)}</Text>
       <Text style={ui.heading}>{focus.title}</Text>
       <Text style={ui.body}>{focus.evidence}</Text>
     </View></Panel>)}
