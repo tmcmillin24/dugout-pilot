@@ -4,12 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } 
 import { AppState, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { Button, Loading, MenuRow, Panel, Screen, Section, StatusMessage, palette, ui } from '@/components/app-ui';
-import { Choice } from '@/components/coaching-ui';
+import { DirectorPlayerProfile } from '@/components/director-player-profile';
+import { Choice, Sheet } from '@/components/coaching-ui';
 import { ResponsiveColumns } from '@/components/responsive-columns';
 import { listOrganizations, listOrganizationTeams, organizationTeamStats, rotateOrganizationCode, disconnectTeamOrganization, type Organization, type OrganizationTeam } from '@/lib/organizations';
 import { organizationDevelopment } from '@/lib/organizations/development';
 import type { Board } from '@/lib/coaching/board';
-import { availableColumns, formatStat, importedGameSeason, seasonKey, statValue, teamSummary, type StatGroup } from '@/lib/coaching/stat-data';
+import { formatStat, importedGameSeason, seasonKey, teamSummary, type StatGroup } from '@/lib/coaching/stat-data';
 import { teamError } from '@/lib/teams';
 import { formatPlayerName } from '@/lib/coaching/player-display';
 
@@ -21,6 +22,8 @@ export default function DirectorScreen(){
  const [copyResult,setCopyResult]=useState<{ code:string; copied:boolean }|null>(null);
  const [statsVersion,setStatsVersion]=useState(0);
  const [season,setSeason]=useState(''),[category,setCategory]=useState<StatGroup|'all'>('all'),[playerId,setPlayerId]=useState('');
+ const [profileArea,setProfileArea]=useState<StatGroup>('batting');
+ function openPlayer(playerId:string,area:StatGroup){setProfileArea(area);setPlayerId(playerId);}
  const epoch=useRef(0),lock=useRef(false),screenScroll=useRef<ComponentRef<typeof ScrollView>>(null);
  const refresh=useCallback(async(cancelled:()=>boolean=()=>false)=>{const token=++epoch.current;try{const [owned,rows]=await Promise.all([listOrganizations(),listOrganizationTeams(id,0)]);if(token!==epoch.current||cancelled())return;setOrg(owned.find(o=>o.id===id)??null);setTeams(rows);setPage(0);setMore(rows.length===50);setError('');}catch(e){if(token===epoch.current&&!cancelled()){setOrg(null);setTeams([]);setBoard(null);setError(teamError(e));}}finally{if(token===epoch.current&&!cancelled())setLoading(false);}},[id]);
  // Initial data is applied only after the network request resolves.
@@ -65,7 +68,7 @@ export default function DirectorScreen(){
     ].map(section=>section.rows.length>0&&<View key={section.title} style={{gap:8}}>
      <Text style={ui.label}>{section.title}</Text>
      {section.rows.map(({player,focus})=><Panel key={player.id} accent={section.accent==='orange'?'orange':'navy'}>
-      <MenuRow icon="teams" title={formatPlayerName(player.name)} description={`${focus.title} · ${focus.evidence}`} last onPress={()=>setPlayerId(player.id)}/>
+      <MenuRow icon="teams" title={formatPlayerName(player.name)} description={`${focus.title} · ${focus.evidence}`} last onPress={()=>openPlayer(player.id,focus.group)}/>
      </Panel>)}
     </View>)}
     {!report.opportunities.length&&!report.earlySignals.length&&<Panel><View style={ui.inset}>
@@ -74,20 +77,10 @@ export default function DirectorScreen(){
     </View></Panel>}
     {report.collectingPlayers>0&&<Text style={ui.body}>Collect more data · {report.collectingPlayers} {report.collectingPlayers===1?'player needs':'players need'} more data in at least one area.</Text>}
    </Section>
-   <Choice label="Player detail" value={playerId} options={[{value:'',label:'Choose any player'},...board.players.map(p=>({value:p.id,label:`${p.number?'#'+p.number+' ':''}${formatPlayerName(p.name)}`}))]} onChange={setPlayerId}/>
-   {player&&<Panel accent="navy"><View style={ui.inset}>
-    <Text style={ui.heading}>{player.player.name}</Text>
-    {player.assessments.map(f=><View key={f.group} style={{gap:6,paddingVertical:10,borderBottomWidth:1,borderColor:palette.line}}>
-     <Text style={ui.label}>{developmentStatus[f.status]}</Text>
-     <Text style={ui.rowTitle}>{f.title}</Text>
-     <Text style={ui.body}>{f.evidence}</Text>
-     {(f.status==='watch'||f.status==='recommended')&&<>
-      <Text style={ui.body}>{f.drill}</Text>
-      <Text style={ui.body}>{f.track}</Text>
-     </>}
-    </View>)}
-    {(['batting','pitching','fielding'] as const).filter(g=>category==='all'||g===category).map(g=><View key={g} style={{gap:8}}><Text style={ui.label}>{g.toUpperCase()} · IMPORTED STATISTICS</Text><View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{availableColumns({p:player.stat??{}},g).map(key=><View key={key} style={{minWidth:90,flexGrow:1,padding:10,backgroundColor:'#ECF3F7',borderRadius:6}}><Text style={ui.label}>{key}</Text><Text style={ui.rowTitle}>{formatStat(statValue(player.stat,g,key),key)}</Text></View>)}</View></View>)}
-   </View></Panel>}
+   <Choice label="Player detail" value={playerId} options={[{value:'',label:'Choose any player'},...board.players.map(p=>({value:p.id,label:`${p.number?'#'+p.number+' ':''}${p.name}`}))]} onChange={id=>openPlayer(id,category==='all'?'batting':category)}/>
+   <Sheet title="Player profile" open={!!player} onClose={()=>setPlayerId('')}>
+    {player&&<DirectorPlayerProfile key={player.player.id} report={player} season={report.season} initialGroup={profileArea}/>}
+   </Sheet>
   </>}<Button secondary disabled={busy} onPress={()=>{void disconnect();}}>Remove team from organization</Button></Section>}
   </>}
  </Screen>;
@@ -95,7 +88,5 @@ export default function DirectorScreen(){
 function sportLabel(sport: string) {
   return sportNames[sport as keyof typeof sportNames] ?? (sport || 'Sport not set');
 }
-
-const developmentStatus = { recommended: 'Recommended practice focus', watch: 'Worth watching', collect: 'Collect more data', clear: 'No practice signal' };
 
 function Totals({source}:{source:ReturnType<typeof organizationDevelopment>['source']}){const t=teamSummary(source.stats,source.eraInnings);return <Panel><View style={[ui.inset,{flexDirection:'row',flexWrap:'wrap'}]}>{[{label:'AVG',value:formatStat(t.avg,'AVG')},{label:'HITS',value:t.hits??'—'},{label:'RUNS',value:t.runs??'—'},{label:'ERA',value:formatStat(t.era,'ERA')}].map(m=><View key={m.label} style={{flex:1,minWidth:80,gap:6}}><Text style={ui.label}>{m.label}</Text><Text style={ui.heading}>{m.value}</Text></View>)}</View></Panel>;}

@@ -68,12 +68,15 @@ function assessSkill(stat: Stat | undefined, skill: typeof skills[number]) {
   return { ...base, status, evidence } as const;
 }
 
+export function assessDevelopment(stat: Stat | undefined, group: StatGroup | 'all' = 'all') {
+  return skills.filter(skill => group === 'all' || skill.group === group).map(skill => assessSkill(stat, skill));
+}
+
 export function organizationDevelopment(board: Board, season = seasonKey(board), group: StatGroup | 'all' = 'all') {
   const source = statsSource(board, season);
-  const selectedSkills = skills.filter(skill => group === 'all' || skill.group === group);
   const rows = board.players.map(player => {
     const stat = source.stats[player.id];
-    const assessments = selectedSkills.map(skill => assessSkill(stat, skill));
+    const assessments = assessDevelopment(stat, group);
     return { player, stat, assessments };
   });
 
