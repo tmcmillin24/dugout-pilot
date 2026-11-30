@@ -49,6 +49,18 @@ console.log('PASS JSON persistence, reversed names, invalid rates, cross-game du
 // A baseline plus a new game; updating that game recalculates rather than accumulating twice.
 const added=csv.applyStatsImport(imported,{...request,mode:'game',rows:gameRows,gameId:imported.games[0].id,fingerprint:'added-game',contribution:'add',eraInnings:6},()=>`roll-${++serial}`);
 assert.equal(data.statsSource(added).stats[ids[0]].batting.H,8);
+// Creating a game from the import review saves the schedule and stats together.
+const draftGame={...model.newGame(1,2),opponent:'Falcons',date:'2026-11-03',time:'17:30'};
+const newGameImport={...request,rows:gameRows,fingerprint:'new-game',contribution:'add'};
+const withNewGame=csv.importGameWithDetails(added,draftGame,newGameImport,()=>`draft-${++serial}`);
+assert.equal(withNewGame.activeGameId,draftGame.id);
+assert.equal(withNewGame.games.length,added.games.length+1);
+assert.equal(withNewGame.games.at(-1).opponent,'Falcons');
+assert.equal(withNewGame.games.at(-1).time,'17:30');
+assert.equal(withNewGame.games.at(-1).stats[ids[0]].batting.H,4);
+assert.equal(added.games[0].importFingerprint,'added-game');
+assert.throws(()=>csv.importGameWithDetails(added,draftGame,{...newGameImport,fingerprint:'added-game'},()=>`draft-${++serial}`),/another game/);
+assert.equal(added.games.length,imported.games.length);
 const correctedRows=gameRows.map((r,i)=>i? r:{...r,stats:{...r.stats,batting:{...r.stats.batting,H:1}}});
 const corrected=csv.applyStatsImport(added,{...request,mode:'game',rows:correctedRows,gameId:imported.games[0].id,fingerprint:'corrected-game',contribution:'add',eraInnings:6},()=>`roll-${++serial}`);
 assert.equal(data.statsSource(corrected).stats[ids[0]].batting.H,5);

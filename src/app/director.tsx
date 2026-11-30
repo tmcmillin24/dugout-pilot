@@ -1,3 +1,4 @@
+import { sportNames } from '@/lib/coaching/rules-context';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { AppState, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
@@ -32,12 +33,12 @@ export default function DirectorScreen(){
  const report=useMemo(()=>board?organizationDevelopment(board,season||seasonKey(board),category):null,[board,season,category]);
  const seasons=board?[...new Set([seasonKey(board),...(board.seasonImports??[]).map(s=>s.season),...board.games.map(g=>g.statsSeason||g.date?.match(/\b\d{4}\b/)?.[0]||'')].filter(Boolean))].sort().reverse():[];
  const player=report?.rows.find(r=>r.player.id===playerId);
- const filtered=teams.filter(t=>`${t.name} ${t.age} ${t.sport}`.toLowerCase().includes(query.toLowerCase()));
+ const filtered=teams.filter(t=>`${t.name} ${t.age} ${t.sport} ${sportLabel(t.sport)}`.toLowerCase().includes(query.toLowerCase()));
  return <Screen title={org?.name??'Director dashboard'} subtitle="Organization development center" back scrollRef={screenScroll} onRefresh={async()=>{await refresh();setStatsVersion(value=>value+1);}}>
   <StatusMessage text={error} error/>{loading?<Loading/>:!org?<Button secondary onPress={()=>{void refresh();}}>Retry dashboard</Button>:<>
   {!selected&&<Panel accent="orange"><View style={[ui.inset,{backgroundColor:palette.navy}]}><Text style={[ui.label,{color:'#B6CFDE'}]}>ORGANIZATION TEAM CODE</Text><Text selectable style={{fontSize:18,fontWeight:'800',letterSpacing:1,color:palette.white}}>{org.join_code.match(/.{1,4}/g)?.join('-')??org.join_code}</Text><Text style={{color:'#B6CFDE',lineHeight:20}}>Coaches enter this code when creating a team or in Team details → Organization.</Text><Button secondary disabled={busy} onPress={()=>{void rotate();}}>Generate replacement code</Button><Text style={{color:'#B6CFDE',fontSize:12}}>Replacing the code keeps connected teams in place.</Text></View></Panel>}
   {!selected&&<Section title={`Connected teams · ${teams.length}${more?'+':''}`}><TextInput accessibilityLabel="Search organization teams" style={ui.input} placeholder="Search team, age group or sport" placeholderTextColor={palette.muted} value={query} onChangeText={setQuery}/>
-   <View style={{flexDirection:'row',flexWrap:'wrap',gap:12}}>{filtered.map(t=><Panel key={t.team_id} style={{width:width>=900?'48.5%':'100%'}} accent={selected===t.team_id?'orange':undefined}><MenuRow icon="teams" title={t.name} description={`${t.age||'Age not set'} · ${t.sport||'Sport not set'} · ${t.player_count} players\n${t.last_import?'Last import '+new Date(t.last_import).toLocaleDateString():'No CSV imported'}`} last onPress={()=>{screenScroll.current?.scrollTo({y:0,animated:false});setSelected(t.team_id);setStatsLoading(true);setBoard(null);setSeason('');setPlayerId('');setStatsError('');}}/></Panel>)}</View>
+   <View style={{flexDirection:'row',flexWrap:'wrap',gap:12}}>{filtered.map(t=><Panel key={t.team_id} style={{width:width>=900?'48.5%':'100%'}} accent={selected===t.team_id?'orange':undefined}><MenuRow icon="teams" title={t.name} description={`${t.age||'Age not set'} · ${sportLabel(t.sport)} · ${t.player_count} players\n${t.last_import?'Last import '+new Date(t.last_import).toLocaleDateString():'No CSV imported'}`} last onPress={()=>{screenScroll.current?.scrollTo({y:0,animated:false});setSelected(t.team_id);setStatsLoading(true);setBoard(null);setSeason('');setPlayerId('');setStatsError('');}}/></Panel>)}</View>
    {!teams.length&&<Text style={ui.body}>No connected teams yet. Share your organization code with the team owners. Existing CSV data appears as soon as a team connects.</Text>}{!filtered.length&&!!teams.length&&<Text style={ui.body}>No matching teams.</Text>}{more&&<Button secondary disabled={busy} onPress={()=>{void nextPage();}}>Load more teams</Button>}
   </Section>}
   {!!selected&&<Section title={team?.name??'Team development'}><Button secondary onPress={()=>{setSelected('');setBoard(null);setPlayerId('');}}>← All connected teams</Button><StatusMessage text={statsError} error/>{statsLoading&&!board?<Loading/>:statsError?<Button secondary onPress={()=>{setSelected('');}}>Choose team again</Button>:!board?<Text style={ui.body}>This team has not saved its roster or imported stats yet.</Text>:report&&<>
@@ -79,6 +80,10 @@ export default function DirectorScreen(){
   </>}
  </Screen>;
 }
+function sportLabel(sport: string) {
+  return sportNames[sport as keyof typeof sportNames] ?? (sport || 'Sport not set');
+}
+
 const developmentStatus = { recommended: 'Recommended practice focus', watch: 'Worth watching', collect: 'Collect more data', clear: 'No practice signal' };
 
 function Totals({source}:{source:ReturnType<typeof organizationDevelopment>['source']}){const t=teamSummary(source.stats,source.eraInnings);return <Panel><View style={[ui.inset,{flexDirection:'row',flexWrap:'wrap'}]}>{[{label:'AVG',value:formatStat(t.avg,'AVG')},{label:'HITS',value:t.hits??'—'},{label:'RUNS',value:t.runs??'—'},{label:'ERA',value:formatStat(t.era,'ERA')}].map(m=><View key={m.label} style={{flex:1,minWidth:80,gap:6}}><Text style={ui.label}>{m.label}</Text><Text style={ui.heading}>{m.value}</Text></View>)}</View></Panel>;}

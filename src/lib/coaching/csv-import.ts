@@ -1,4 +1,4 @@
-import type { Board, Player, Stat, Position } from './board';
+import type { Board, Game, Player, Stat, Position } from './board';
 import { POSITIONS } from './board';
 import type { StatColumn, StatGroup } from './stat-data';
 import { inningsOuts, isCountingStat, suggestedContribution } from './stat-data';
@@ -79,6 +79,13 @@ export function compileStatsImport(rows:ImportRow[],players:Player[]):Record<str
  const stats:Record<string,Stat>={};for(const row of rows){if(!row.playerId)continue;if([NEW_PLAYER,REVIEW_PLAYER].includes(row.playerId)||!players.some(p=>p.id===row.playerId))throw new Error('Resolve player matches first.');if(stats[row.playerId])throw new Error('Two rows match the same player. Review the matches.');stats[row.playerId]=row.stats;}if(!Object.keys(stats).length)throw new Error('Include at least one player.');return stats;
 }
 export type ImportRequest={mode:'season'|'game';season:string;gameId?:string;label:string;fingerprint:string;importedAt:string;rows:ImportRow[];columns:StatColumn[];mergePositions:boolean;contribution?:'add'|'included';eraInnings?:number;gamesPlayed?:number};
+/** Save the draft and its imported stats as one board revision. */
+export function importGameWithDetails(board: Board, game: Game, request: ImportRequest, newId: () => string): Board {
+ if (board.games.some(existing => existing.id === game.id)) throw new Error('This game already exists.');
+ return applyStatsImport({
+  ...board, games: [...board.games, game], activeGameId: game.id,
+ }, { ...request, mode: 'game', gameId: game.id }, newId);
+}
 export function applyStatsImport(board:Board,request:ImportRequest,newId:()=>string):Board {
  if(!/^20\d{2}$/.test(request.season))throw new Error('Choose a four-digit season.');
  if(request.rows.some(r=>r.playerId===REVIEW_PLAYER))throw new Error('Resolve every highlighted player match.');
