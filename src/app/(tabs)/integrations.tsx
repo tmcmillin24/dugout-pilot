@@ -15,7 +15,7 @@ import { useTeams } from '@/providers/team-provider';
 import { openInAppBrowser } from '@/lib/in-app-browser';
 import { applyStatsImport, importGameWithDetails, parseDetailedImport, NEW_PLAYER, REVIEW_PLAYER, type ParsedImport, type ImportRow } from '@/lib/coaching/csv-import';
 import { newGame, POSITIONS, type Game } from '@/lib/coaching/board';
-import { seasonKey, inferEraInnings, suggestedContribution, importedGameSeason, changeGameContribution } from '@/lib/coaching/stat-data';
+import { seasonKey, inferEraInnings, suggestedContribution, importedGameSeason, changeGameContribution, hasGameStats, moveGameStatsSeason, statsSource } from '@/lib/coaching/stat-data';
 import { Toggle } from '@/components/practice-planner-controls';
 export default function ImportsScreen(){const {active}=useTeams();return <CoachingScreen title="Imports"><PlanGate plan="elite" title="Season and game CSV imports"><ImportWorkspace key={active?.id}/></PlanGate></CoachingScreen>;}
 function ImportWorkspace(){
@@ -36,6 +36,8 @@ function ImportWorkspace(){
  const selectedStatsSeason=selectedGame?importedGameSeason(board,selectedGame):'';
  const season=seasonOverride??(mode==='game'?selectedStatsSeason||seasonKey(board):seasonKey(board));
  const hasSeasonSnapshot=board.seasonImports?.some(snapshot=>snapshot.season===season);
+ const importedSeasons=[...new Set(board.games.filter(hasGameStats).map(game=>importedGameSeason(board,game)))].sort().reverse();
+ const seasonRollup=mode==='game'?statsSource(board,season):null;
  const hasSelectedSnapshot=board.seasonImports?.some(snapshot=>snapshot.season===selectedStatsSeason);
  function startNewGame() {
   if (!board) return;
@@ -89,15 +91,18 @@ function ImportWorkspace(){
  <View style={{backgroundColor:palette.navy,borderRadius:10,padding:20,gap:8,borderBottomWidth:3,borderBottomColor:palette.accent}}><Text style={{color:palette.accent,fontSize:11,fontWeight:'800',letterSpacing:1}}>YOUR NUMBERS. YOUR ADVANTAGE.</Text><Text style={{color:'white',fontSize:23,fontWeight:'800'}}>Bring your stats to the dugout.</Text><Text style={{color:'#BCD0DC',fontSize:13,lineHeight:19}}>Choose a CSV, review your players, then save.</Text></View>
  <View style={{flexDirection:'row',gap:8}}>{(['season','game'] as const).map(value=><Pressable key={value} accessibilityRole="tab" accessibilityState={{selected:mode===value}} disabled={picking||busy} onPress={()=>{setMode(value);setSeason(null);}} style={{flex:1,minWidth:0,height:52,alignItems:'center',justifyContent:'center',borderRadius:8,borderWidth:1,borderColor:mode===value?palette.navy:palette.line,backgroundColor:mode===value?palette.navy:palette.panel}}><Text style={{fontSize:12,fontWeight:'800',color:mode===value?'white':palette.ink}}>{value==='season'?'SEASON CSV':'GAME CSV'}</Text></Pressable>)}</View>
  <Panel><View style={{padding:18,gap:16,borderTopWidth:3,borderTopColor:palette.accent}}><Field label="Season year" value={season} onChange={setSeason} numeric/>
- {mode==='game'&&<Choice label="Game" value={gameId} options={board.games.map(g=>({value:g.id,label:`${g.label} · ${g.opponent}`}))} onChange={selectExistingGame}/>}
+ {mode==='game'&&<Choice label="Game" value={gameId} options={board.games.map(g=>({value:g.id,label:`${g.label} · ${g.opponent}${hasGameStats(g)?` · ${importedGameSeason(board,g)}`:''}`}))} onChange={selectExistingGame}/>}
  <Text style={[ui.body,{minHeight:66}]}>{mode==='season'?'Create or match your roster and replace this season’s stats snapshot. Individual game history stays intact.':'Import one game’s stats. New games add to season totals. Re-importing updates that game without adding it twice.'}</Text>
+ {seasonRollup&&importedSeasons.length>0&&<Text style={c.small}>{seasonRollup.label}{importedSeasons.length>1?` · Game CSVs span ${importedSeasons.join(', ')}`:''}</Text>}
  <Button disabled={!writable||picking||!/^20\d{2}$/.test(season)} onPress={()=>{void chooseFile();}}>{picking?'READING CSV…':'CHOOSE CSV FILE'}</Button>
  <Button secondary onPress={()=>{void openInAppBrowser('https://web.gc.com/').catch(()=>setError('Could not open GameChanger.'));}}>OPEN GAMECHANGER</Button>
  </View></Panel><StatusMessage text={error} error/><StatusMessage text={notice}/>
  <ImportHistory/>
  <Section title="Before you import"><Panel><View style={[c.item,{gap:12}]}><Text style={ui.body}>In GameChanger: select your team → Stats → scroll down to Export Stats. Save the CSV to Files, then choose it above.</Text><Text style={c.small}>You must be listed as team staff. For one game, filter the stats before exporting.</Text><Button secondary onPress={()=>{void openInAppBrowser('https://help.gc.com/hc/en-us/articles/360043583651-Exporting-Season-Stats').catch(()=>setError('Could not open the export guide. Please try again.'));}}>HOW TO EXPORT A CSV ↗</Button></View></Panel></Section>
- {current&&<Section title="Current import"><Panel><View style={c.item}><Text style={ui.rowTitle}>{mode==='season'?current.label:board.games.find(g=>g.id===gameId)?.importLabel||'No CSV imported into this game'}</Text><Text style={c.small}>{Object.keys(current.stats).length} player records · {mode==='game'?selectedStatsSeason:season}</Text>
- {mode==='game'&&selectedGame?.importLabel&&<Choice label="Counts toward season totals"
+ {current&&<Section title="Current import"><Panel><View style={c.item}><Text style={ui.rowTitle}>{mode==='season'?current.label:selectedGame?.importLabel||(selectedGame&&hasGameStats(selectedGame)?'Saved game stats':'No CSV imported into this game')}</Text><Text style={c.small}>{Object.keys(current.stats).length} player records · {mode==='game'?selectedStatsSeason:season}</Text>
+ {mode==='game'&&selectedGame&&hasGameStats(selectedGame)&&season!==selectedStatsSeason&&<Button secondary disabled={!writable||!/^20\d{2}$/.test(season)}
+   onPress={()=>{void commit(b=>moveGameStatsSeason(b,gameId,season)).then(ok=>{if(ok)setNotice(`Saved game stats moved to ${season}.`);});}}>Move saved stats to {season}</Button>}
+ {mode==='game'&&selectedGame&&hasGameStats(selectedGame)&&<Choice label="Counts toward season totals"
    value={suggestedContribution(board,gameId,selectedStatsSeason)}
    disabled={!writable||!hasSelectedSnapshot}
    options={[{value:'add',label:'Add this game to season totals'},{value:'included',label:'Already included in the Season CSV'}]}

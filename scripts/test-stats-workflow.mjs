@@ -185,3 +185,15 @@ const oldImport={...fiveGames[0],date:undefined,statsSeason:undefined,statsContr
 assert.equal(data.statsSource({...fiveBoard,games:[oldImport]}).gamesPlayed,1);
 assert.equal(data.statsSource({...fiveBoard,games:[oldImport]},'2025').gamesPlayed,0);
 console.log('PASS: five game imports roll up to team and Director totals, season baseline coverage is editable, and older undated imports stay visible.');
+
+const withoutLabels={...fiveBoard,games:fiveGames.map(game=>({...game,importLabel:''}))};
+assert.equal(data.statsSource(withoutLabels).gamesPlayed,5);
+assert.equal(data.teamSummary(data.statsSource(withoutLabels).stats).hits,5);
+const splitSeason={...fiveBoard,games:fiveGames.map((game,index)=>index<4?{...game,statsSeason:'2025'}:game)};
+assert.equal(data.statsSource(splitSeason).gamesPlayed,1);
+const moved=splitSeason.games.slice(0,4).reduce((board,game)=>data.moveGameStatsSeason(board,game.id,'2026'),splitSeason);
+assert.equal(data.statsSource(moved).gamesPlayed,5);
+assert.equal(data.statsSource(moved,'2025').gamesPlayed,0);
+assert.equal(moved.games[0].date,splitSeason.games[0].date);
+assert.equal(moved.games[0].stats,splitSeason.games[0].stats);
+console.log('PASS: saved box scores without a filename are included, and moving an import to its correct stats season reunites the five-game rollup.');

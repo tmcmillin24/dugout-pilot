@@ -12,6 +12,7 @@ export function inningsOuts(value:number|string|undefined):number|null {if(value
 export function formatOuts(outs:number):string{return `${Math.floor(outs/3)}.${outs%3}`;}
 export function seasonKey(board:Board):string{return board.statsSeason||board.seasonImports?.at(-1)?.season||board.rulesContext?.season||String(new Date().getFullYear());}
 export function gameSeason(game:Board['games'][number]):string{return game.statsSeason||game.date?.match(/\b(\d{4})\b/)?.[1]||'';}
+export function hasGameStats(game:Board['games'][number]):boolean{return Object.keys(game.stats??{}).length>0;}
 export function inferEraInnings(stats:Record<string,Stat>):number|undefined {
  const samples=Object.values(stats).flatMap(s=>{const er=statValue(s,'pitching','ER'),era=statValue(s,'pitching','ERA'),outs=inningsOuts(statValue(s,'pitching','IP'));return er&&era!==undefined&&outs&&outs>0?[{er,era,outs}]:[];});
  if(!samples.length)return undefined;
@@ -21,26 +22,39 @@ export function suggestedContribution(board:Board,gameId:string,season:string):'
  const snapshot=board.seasonImports?.find(s=>s.season===season),game=board.games.find(g=>g.id===gameId);
  if(!snapshot||!game||importedGameSeason(board,game)!==season)return 'add';
  if(game.statsContribution)return game.statsContribution;
- if(snapshot.coveredGameIds?.includes(gameId)||(game.importLabel&&(!game.importedAt||game.importedAt<=snapshot.importedAt)))return 'included';
+ if(snapshot.coveredGameIds?.includes(gameId)||(hasGameStats(game)&&(!game.importedAt||game.importedAt<=snapshot.importedAt)))return 'included';
  return 'add';
 }
 
 /** Older imports may have neither an explicit stats season nor a scheduled date. */
 export function importedGameSeason(board:Board,game:Board['games'][number]):string {
- return gameSeason(game)||(game.importLabel?seasonKey(board):'');
+ return gameSeason(game)||((game.importLabel||hasGameStats(game))?seasonKey(board):'');
 }
 
 export function changeGameContribution(board:Board,gameId:string,contribution:'add'|'included'):Board {
- const game=board.games.find(g=>g.id===gameId&&g.importLabel);
+ const game=board.games.find(g=>g.id===gameId&&hasGameStats(g));
  if(!game)throw new Error('This game import is no longer available.');
  const season=importedGameSeason(board,game);
  if(!board.seasonImports?.some(snapshot=>snapshot.season===season))throw new Error('This season has no Season CSV. All imported games already count.');
  return {...board,games:board.games.map(g=>g.id===gameId?{...g,statsSeason:season,statsContribution:contribution}:g)};
 }
 
+export function moveGameStatsSeason(board:Board,gameId:string,season:string):Board {
+ if(!/^20\d{2}$/.test(season))throw new Error('Enter a four-digit stats season.');
+ const game=board.games.find(g=>g.id===gameId&&hasGameStats(g));
+ if(!game)throw new Error('This game import is no longer available.');
+ if(importedGameSeason(board,game)===season)return board;
+ // A coverage flag applies only to the season whose baseline it described.
+ return {...board,statsSeason:season,games:board.games.map(g=>{
+  if(g.id===gameId)return {...g,statsSeason:season,statsContribution:'add'};
+  // Keep older undated imports in their original inferred season.
+  return hasGameStats(g)&&!gameSeason(g)?{...g,statsSeason:importedGameSeason(board,g)}:g;
+ })};
+}
+
 export function statsSource(board:Board,season=seasonKey(board)) {
  const snapshot=board.seasonImports?.find(s=>s.season===season);
- const games=board.games.filter(g=>g.importLabel&&Object.keys(g.stats).length&&importedGameSeason(board,g)===season);
+ const games=board.games.filter(g=>hasGameStats(g)&&importedGameSeason(board,g)===season);
  const additions=snapshot?games.filter(g=>suggestedContribution(board,g.id,season)==='add'):games;
  const eraInnings=snapshot?.eraInnings??(snapshot?inferEraInnings(snapshot.stats):undefined)??games.find(g=>g.eraInnings)?.eraInnings??inferEraInnings(Object.fromEntries(games.flatMap(g=>Object.entries(g.stats).map(([id,s])=>[g.id+id,s]))));
  const ids=[...new Set([...(snapshot?Object.keys(snapshot.stats):[]),...additions.flatMap(g=>Object.keys(g.stats))])];
