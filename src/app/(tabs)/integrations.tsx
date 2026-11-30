@@ -4,11 +4,11 @@ import { ImportHistory } from '@/components/import-history';
 import { PlanGate } from '@/components/plan-access';
 import { hasPlan } from '@/lib/team-plans';
 import { useRef, useState } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from 'expo-crypto';
-import { Button, Panel, Section, StatusMessage, palette, ui } from '@/components/app-ui';
+import { Button, Icon, Panel, Section, StatusMessage, palette, ui } from '@/components/app-ui';
 import { Choice, CoachingScreen, Field, Sheet, c } from '@/components/coaching-ui';
 import { useCoaching } from '@/providers/coaching-provider';
 import { useTeams } from '@/providers/team-provider';
@@ -21,6 +21,7 @@ export default function ImportsScreen(){const {active}=useTeams();return <Coachi
 function ImportWorkspace(){
  const {board,commit,writable,busy,error:boardError}=useCoaching();
  const {active}=useTeams();
+ const [showExportHelp,setShowExportHelp]=useState(false);
  const [mode,setMode]=useState<'season'|'game'>('season');
  const [seasonOverride,setSeason]=useState<string|null>(null);
  const [selectedGameId,setGameId]=useState('');
@@ -102,16 +103,30 @@ function ImportWorkspace(){
  <Button secondary onPress={()=>{void openInAppBrowser('https://web.gc.com/').catch(()=>setError('Could not open GameChanger.'));}}>OPEN GAMECHANGER</Button>
  </View></Panel><StatusMessage text={error} error/><StatusMessage text={notice}/>
  <ImportHistory/>
- <Section title="Before you import"><Panel><View style={[c.item,{gap:12}]}><Text style={ui.body}>In GameChanger: select your team → Stats → scroll down to Export Stats. Save the CSV to Files, then choose it above.</Text><Text style={c.small}>You must be listed as team staff. For one game, filter the stats before exporting.</Text><Button secondary onPress={()=>{void openInAppBrowser('https://help.gc.com/hc/en-us/articles/360043583651-Exporting-Season-Stats').catch(()=>setError('Could not open the export guide. Please try again.'));}}>HOW TO EXPORT A CSV ↗</Button></View></Panel></Section>
- {current&&<Section title="Current import"><Panel><View style={c.item}><Text style={ui.rowTitle}>{mode==='season'?current.label:selectedGame?.importLabel||(selectedGame&&hasGameStats(selectedGame)?'Saved game stats':'No CSV imported into this game')}</Text><Text style={c.small}>{Object.keys(current.stats).length} player records · {mode==='game'?selectedStatsSeason:season}</Text>
- {mode==='game'&&selectedGame&&hasGameStats(selectedGame)&&season!==selectedStatsSeason&&<Button secondary disabled={!writable||!/^20\d{2}$/.test(season)}
+ {current&&<Section title="Current import"><Panel><View style={lowerStyles.savedHeader}><Icon name="upload" size={19} color={palette.ink}/><View style={ui.flex}><Text style={ui.rowTitle}>{mode==='season'?current.label:selectedGame?.importLabel||(selectedGame&&hasGameStats(selectedGame)?'Saved game stats':'No CSV imported into this game')}</Text><Text style={c.small}>{Object.keys(current.stats).length} player records · {mode==='game'?selectedStatsSeason:season}</Text></View></View>
+ {mode==='game'&&selectedGame&&hasGameStats(selectedGame)&&<View style={lowerStyles.savedActions}>
+ {season!==selectedStatsSeason&&<Button secondary disabled={!writable||!/^20\d{2}$/.test(season)}
    onPress={()=>{void commit(b=>moveGameStatsSeason(b,gameId,season)).then(ok=>{if(ok)setNotice(`Saved game stats moved to ${season}.`);});}}>Move saved stats to {season}</Button>}
- {mode==='game'&&selectedGame&&hasGameStats(selectedGame)&&<Choice label="Counts toward season totals"
+ <Choice label="Counts toward season totals"
    value={suggestedContribution(board,gameId,selectedStatsSeason)}
    disabled={!writable||!hasSelectedSnapshot}
    options={[{value:'add',label:'Add this game to season totals'},{value:'included',label:'Already included in the Season CSV'}]}
-   onChange={value=>{void commit(b=>changeGameContribution(b,gameId,value as 'add'|'included'));}} />}</View></Panel></Section>}
- <Text style={c.small}>Independent CSV import. Dugout Pilot is not affiliated with or endorsed by GameChanger. No live sync.</Text>
+   onChange={value=>{void commit(b=>changeGameContribution(b,gameId,value as 'add'|'included'));}} /></View>}</Panel></Section>}
+ <Panel>
+  <Pressable accessibilityRole="button" accessibilityState={{expanded:showExportHelp}}
+   onPress={()=>setShowExportHelp(value=>!value)} style={({pressed})=>[lowerStyles.helpRow,pressed&&ui.dim]}>
+   <View style={lowerStyles.helpIcon}><Icon name="link" size={19} color={palette.ink}/></View>
+   <View style={ui.flex}><Text style={ui.rowTitle}>Export help</Text><Text style={c.small}>Get a CSV from GameChanger</Text></View>
+   <Text style={ui.rowTitle}>{showExportHelp?'−':'+'}</Text>
+  </Pressable>
+  {showExportHelp&&<View style={lowerStyles.helpBody}>
+   <Text style={ui.body}>In GameChanger, open your team, go to Stats, and choose Export Stats. Save the CSV to Files, then choose it above.</Text>
+   <Text style={c.small}>You must be listed as team staff. Filter the stats to one game for a Game CSV.</Text>
+   <Text style={c.small}>Dugout Pilot is not affiliated with or endorsed by GameChanger.</Text>
+   <Button secondary onPress={()=>{void openInAppBrowser('https://help.gc.com/hc/en-us/articles/360043583651-Exporting-Season-Stats').catch(()=>setError('Could not open the export guide. Please try again.'));}}>Open export guide ↗</Button>
+  </View>}
+ </Panel>
+ <Text style={[c.small,lowerStyles.footer]}>Imports use CSV files you upload. GameChanger data does not sync automatically.</Text>
  <Sheet title={editingGame?'New game from CSV':`Review ${mode} import`} open={!!preview} onClose={()=>{if(!busy&&!lock.current)closePreview();}}>{preview&&(editingGame&&newGameDraft?<>
  <Text style={ui.body}>{selectedGame?.importLabel?'This game already has stats. Enter the details for the new game, or choose an existing game to update.':'Enter the opponent and schedule for this CSV.'}</Text>
  <GameDetails game={newGameDraft} creating onContinue={game=>{setNewGameDraft(game);setEditingGame(false);setConfirmed(false);}}
@@ -140,3 +155,12 @@ function ImportWorkspace(){
  </View>)}</Sheet>
  </>;
 }
+
+const lowerStyles=StyleSheet.create({
+ savedHeader:{flexDirection:'row',alignItems:'center',gap:12,padding:14,backgroundColor:'#E8EFF4'},
+ savedActions:{padding:14,gap:10},
+ helpRow:{flexDirection:'row',alignItems:'center',gap:12,minHeight:64,paddingHorizontal:14,paddingVertical:10},
+ helpIcon:{width:36,height:36,borderRadius:8,backgroundColor:palette.raised,alignItems:'center',justifyContent:'center'},
+ helpBody:{padding:14,gap:10,borderTopWidth:1,borderColor:palette.line},
+ footer:{textAlign:'center'},
+});
