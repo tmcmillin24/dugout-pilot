@@ -100,10 +100,10 @@ function BottomNavigation({ pathname, hidden, inset, height }: {
     return () => animation.stop();
   }, [collapsed, reduceMotion, progress]);
 
-  return <Animated.View pointerEvents={collapsed ? 'none' : 'auto'} accessibilityElementsHidden={collapsed}
+  return <View pointerEvents={collapsed ? 'none' : 'box-none'} accessibilityElementsHidden={collapsed}
     importantForAccessibility={collapsed ? 'no-hide-descendants' : 'auto'}
-    style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height,
-      transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }) }] }}>
+    style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height, overflow: 'hidden' }}>
+    <Animated.View style={{ transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }) }] }}>
     <View accessibilityRole="tablist" style={{ height, flexDirection: 'row', backgroundColor: palette.panel,
       borderTopWidth: 1, borderTopColor: palette.line, paddingBottom: Math.max(inset, 10) }}>
       {bottomDestinations.map(destination => {
@@ -118,7 +118,8 @@ function BottomNavigation({ pathname, hidden, inset, height }: {
         </Pressable>;
       })}
     </View>
-  </Animated.View>;
+    </Animated.View>
+  </View>;
 }
 
 export function SectionHeading({title}:{title:string}){return <View style={ui.sectionHeader}><View style={ui.sectionMarker}/><DisplayText accessibilityRole="header" style={ui.sectionTitle}>{title.toUpperCase()}</DisplayText></View>;}
