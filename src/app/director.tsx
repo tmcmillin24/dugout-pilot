@@ -5,7 +5,7 @@ import { AppState, Pressable, ScrollView, Text, TextInput, View, useWindowDimens
 import { router, useLocalSearchParams } from 'expo-router';
 import { Button, Loading, MenuRow, Panel, Screen, Section, StatusMessage, palette, ui } from '@/components/app-ui';
 import { DirectorPlayerProfile } from '@/components/director-player-profile';
-import { Choice, Sheet } from '@/components/coaching-ui';
+import { Choice, Sheet, c } from '@/components/coaching-ui';
 import { ResponsiveColumns } from '@/components/responsive-columns';
 import { listOrganizations, listOrganizationTeams, organizationTeamStats, rotateOrganizationCode, deleteOrganization, disconnectTeamOrganization, type Organization, type OrganizationTeam } from '@/lib/organizations';
 import { organizationDevelopment } from '@/lib/organizations/development';
@@ -24,7 +24,15 @@ export default function DirectorScreen(){
  const [statsVersion,setStatsVersion]=useState(0);
  const [season,setSeason]=useState(''),[category,setCategory]=useState<StatGroup|'all'>('all'),[playerId,setPlayerId]=useState('');
  const [profileArea,setProfileArea]=useState<StatGroup>('batting');
- function openPlayer(playerId:string,area:StatGroup){setProfileArea(area);setPlayerId(playerId);}
+ const [playerSheetOpen,setPlayerSheetOpen]=useState(false);
+ const playerScroll=useRef<ComponentRef<typeof ScrollView>>(null);
+ function openPlayer(playerId:string,area:StatGroup){
+  playerScroll.current?.scrollTo({y:0,animated:false});
+  setProfileArea(area);
+  setPlayerId(playerId);
+  setPlayerSheetOpen(true);
+ }
+ function closePlayerSheet(){setPlayerSheetOpen(false);setPlayerId('');}
  const epoch=useRef(0),lock=useRef(false),screenScroll=useRef<ComponentRef<typeof ScrollView>>(null);
  const refresh=useCallback(async(cancelled:()=>boolean=()=>false)=>{const token=++epoch.current;try{const [owned,rows]=await Promise.all([listOrganizations(),listOrganizationTeams(id,0)]);if(token!==epoch.current||cancelled())return;setOrg(owned.find(o=>o.id===id)??null);setTeams(rows);setPage(0);setMore(rows.length===50);setError('');}catch(e){if(token===epoch.current&&!cancelled()){setOrg(null);setTeams([]);setBoard(null);setError(teamError(e));}}finally{if(token===epoch.current&&!cancelled())setLoading(false);}},[id]);
  // Initial data is applied only after the network request resolves.
@@ -106,9 +114,18 @@ export default function DirectorScreen(){
     </View></Panel>}
     {report.collectingPlayers>0&&<Text style={ui.body}>Collect more data · {report.collectingPlayers} {report.collectingPlayers===1?'player needs':'players need'} more data in at least one area.</Text>}
    </Section>
-   <Choice label="Player detail" value={playerId} options={[{value:'',label:'Choose any player'},...board.players.map(p=>({value:p.id,label:`${p.number?'#'+p.number+' ':''}${p.name}`}))]} onChange={id=>openPlayer(id,category==='all'?'batting':category)}/>
-   <Sheet title="Player profile" open={!!player} onClose={()=>setPlayerId('')}>
-    {player&&<DirectorPlayerProfile key={player.player.id} report={player} season={report.season} initialGroup={profileArea}/>}
+   <Pressable accessibilityRole="button" accessibilityLabel="Choose a player to view stats"
+    disabled={!board.players.length} onPress={()=>openPlayer('',category==='all'?'batting':category)}
+    style={[c.choice,!board.players.length&&ui.dim]}>
+    <Text style={ui.label}>Player detail</Text>
+    <Text style={c.choiceValue}>Choose a player ▾</Text>
+   </Pressable>
+   <Sheet title={player?'Player profile':'Choose a player'} open={playerSheetOpen} fixedHeight scrollRef={playerScroll} onClose={closePlayerSheet}>
+    {player?<DirectorPlayerProfile key={player.player.id} report={player} season={report.season} initialGroup={profileArea}
+      onChoosePlayer={()=>openPlayer('',category==='all'?'batting':category)}/>
+     :<Panel>{board.players.map((item,index)=><MenuRow key={item.id} icon="teams" title={item.name}
+      description={item.number?`#${item.number}`:undefined} last={index===board.players.length-1}
+      onPress={()=>openPlayer(item.id,category==='all'?'batting':category)}/>)}</Panel>}
    </Sheet>
   </>}<Button secondary disabled={busy} onPress={()=>{void disconnect();}}>Remove team from organization</Button></Section>}
   </>}

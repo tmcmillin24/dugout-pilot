@@ -1,5 +1,4 @@
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Button, Loading, Panel, Section, StatusMessage, ui } from './app-ui';
 import { TeamDivisionFields, type TeamDivisionDraft } from './team-division-fields';
@@ -7,7 +6,7 @@ import { getRulesContext } from '@/lib/coaching/rules-context';
 import { readTeamBoard, saveTeamDivision } from '@/lib/coaching/team-division';
 import { teamError, type Team } from '@/lib/teams';
 
-export function TeamDivisionEditor({ team, onSaved }: { team: Team; onSaved: () => Promise<void> }) {
+export function TeamDivisionEditor({ team, onSaved, refreshVersion }: { team: Team; onSaved: () => Promise<void>; refreshVersion: number }) {
   const [draft, setDraft] = useState<TeamDivisionDraft | null>(null);
   const [saved, setSaved] = useState<TeamDivisionDraft | null>(null);
   const [loading, setLoading] = useState(true);
@@ -17,7 +16,7 @@ export function TeamDivisionEditor({ team, onSaved }: { team: Team; onSaved: () 
   const [loadVersion, setLoadVersion] = useState(0);
   const lock = useRef(false);
 
-  useFocusEffect(useCallback(() => {
+  useEffect(() => {
     let current = true;
     void readTeamBoard(team.id).then(result => {
       if (!current) return;
@@ -31,7 +30,7 @@ export function TeamDivisionEditor({ team, onSaved }: { team: Team; onSaved: () 
     }).catch(reason => { if (current) setError(teamError(reason)); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [team.id, loadVersion]));
+  }, [team.id, loadVersion, refreshVersion]);
 
   async function save() {
     if (lock.current || !draft?.sport || !draft.age) return;
