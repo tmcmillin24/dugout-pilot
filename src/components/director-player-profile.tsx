@@ -4,7 +4,7 @@ import { Button, Panel, palette, ui } from './app-ui';
 import { c } from './coaching-ui';
 import { DisplayText } from './sports-type';
 import { availableColumns, formatStat, groupLabels, statValue, type StatGroup } from '@/lib/coaching/stat-data';
-import { assessDevelopment, type organizationDevelopment } from '@/lib/organizations/development';
+import { assessDevelopment, strongestDevelopmentSignals, type organizationDevelopment } from '@/lib/organizations/development';
 
 type PlayerReport = ReturnType<typeof organizationDevelopment>['rows'][number];
 
@@ -46,8 +46,9 @@ export function DirectorPlayerProfile({ report, season, initialGroup, onChoosePl
   const { player, stat } = report;
   const metrics = keyStats[group].map(metric => ({ ...metric, value: statValue(stat, group, metric.key) }));
   const columns = availableColumns({ player: stat ?? {} }, group);
-  const focus = assessDevelopment(stat, group)[0];
-  const hasFocus = focus && (focus.status === 'recommended' || focus.status === 'watch');
+  const assessments = assessDevelopment(stat, group);
+  const signals = strongestDevelopmentSignals(assessments);
+  const needsData = assessments.every(assessment => assessment.status === 'collect');
 
   return <>
     <View style={s.header}>
@@ -71,16 +72,16 @@ export function DirectorPlayerProfile({ report, season, initialGroup, onChoosePl
         <DisplayText style={s.value}>{formatStat(metric.value, metric.key)}</DisplayText>
       </View>)}
     </View>
-    {hasFocus && <Panel accent="orange"><View style={ui.inset}>
+    {signals.map(focus => <Panel key={focus.title} accent={focus.status === 'recommended' ? 'orange' : 'navy'}><View style={ui.inset}>
       <Text style={ui.label}>{focus.status === 'recommended' ? 'Recommended practice focus' : 'Worth watching'}</Text>
       <Text style={ui.heading}>{focus.title}</Text>
       <Text style={ui.body}>{focus.evidence}</Text>
       <Text style={ui.body}>{focus.drill}</Text>
       <Text style={c.small}>{focus.track}</Text>
-    </View></Panel>}
+    </View></Panel>)}
     {!columns.length && <Text style={c.small}>No stats recorded for this area this season.</Text>}
-    {!hasFocus && focus?.status === 'collect' && columns.length > 0 &&
-      <Text style={c.small}>More data is needed for a practice recommendation. {focus.evidence}</Text>}
+    {needsData && columns.length > 0 &&
+      <Text style={c.small}>More data is needed for a practice recommendation.</Text>}
     {columns.length > 0 && <Button secondary onPress={() => setExpanded(value => !value)}>
       {expanded ? 'Hide full breakdown' : 'View full breakdown'}
     </Button>}

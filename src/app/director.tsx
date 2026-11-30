@@ -11,9 +11,8 @@ import { ResponsiveColumns } from '@/components/responsive-columns';
 import { listOrganizations, listOrganizationTeams, organizationTeamStats, rotateOrganizationCode, deleteOrganization, disconnectTeamOrganization, type Organization, type OrganizationTeam } from '@/lib/organizations';
 import { organizationDevelopment } from '@/lib/organizations/development';
 import type { Board } from '@/lib/coaching/board';
-import { formatStat, importedGameSeason, seasonKey, teamSummary, type StatGroup } from '@/lib/coaching/stat-data';
+import { formatStat, groupLabels, importedGameSeason, seasonKey, teamSummary, type StatGroup } from '@/lib/coaching/stat-data';
 import { teamError } from '@/lib/teams';
-import { formatPlayerName } from '@/lib/coaching/player-display';
 
 export default function DirectorScreen(){
  const {width}=useWindowDimensions();
@@ -100,21 +99,16 @@ export default function DirectorScreen(){
    <Totals source={report.source}/>
    <DirectorTeamStats key={`${selected}:${report.season}`} players={board.players} stats={report.source.stats} onPlayer={openPlayer}/>
    <Section title="Development opportunities">
-    <Text style={ui.body}>Up to three players per team based on recorded season stats.</Text>
-    {[
-     { title: 'Recommended practice focus', rows: report.opportunities, accent: 'orange' },
-     { title: 'Worth watching', rows: report.earlySignals, accent: 'navy' },
-    ].map(section=>section.rows.length>0&&<View key={section.title} style={{gap:8}}>
-     <Text style={ui.label}>{section.title}</Text>
-     {section.rows.map(({player,focus})=><Panel key={player.id} accent={section.accent==='orange'?'orange':'navy'}>
-      <MenuRow icon="teams" title={formatPlayerName(player.name)} description={`${focus.title} · ${focus.evidence}`} last onPress={()=>openPlayer(player.id,focus.group)}/>
-     </Panel>)}
+    {report.areas.map(({area,signals,hasEnoughData})=><View key={area} style={{gap:8}}>
+     <Text style={ui.heading}>{groupLabels[area]}</Text>
+     {signals.length?signals.map(({player,focus})=><Panel key={player.id} accent={focus.status==='recommended'?'orange':'navy'}>
+      <MenuRow icon="teams" title={player.name}
+       description={`${focus.status==='recommended'?'Recommended':'Worth watching'} · ${focus.title}\n${focus.evidence}\n${focus.drill}`}
+       last onPress={()=>openPlayer(player.id,area)}/>
+     </Panel>):<Panel><View style={ui.inset}>
+      <Text style={ui.body}>{hasEnoughData?'No clear opportunity yet.':'Not enough data.'}</Text>
+     </View></Panel>}
     </View>)}
-    {!report.opportunities.length&&!report.earlySignals.length&&<Panel><View style={ui.inset}>
-     <Text style={ui.heading}>No practice signals in this view yet</Text>
-     <Text style={ui.body}>Open a player’s detail to see their recorded counts.</Text>
-    </View></Panel>}
-    {report.collectingPlayers>0&&<Text style={ui.body}>Collect more data · {report.collectingPlayers} {report.collectingPlayers===1?'player needs':'players need'} more data in at least one area.</Text>}
    </Section>
    <Pressable accessibilityRole="button" accessibilityLabel="Choose a player to view stats"
     disabled={!board.players.length} onPress={()=>openPlayer('',category==='all'?'batting':category)}
