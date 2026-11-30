@@ -1,3 +1,4 @@
+import { useTabBarScroll } from './tab-bar-scroll';
 import { useRulesAssistant } from '@/providers/rules-assistant-provider';
 import { Image } from 'expo-image';
 import { DisplayText } from './sports-type';
@@ -47,6 +48,7 @@ export function Screen({ title, subtitle, children, back = false, onRefresh, tra
   const windowControlsInset = Platform.OS === 'ios' && Platform.isPad && insets.top < 24 ? 26 : 0;
   const [refreshing, setRefreshing] = useState(false);
   const assistant = useRulesAssistant();
+  const tabScroll = useTabBarScroll(!back, onScroll);
   return <SafeAreaView edges={['top', 'left', 'right']} style={ui.screen}>
     <View style={[ui.toolbar, { width: '100%', maxWidth: 1180, alignSelf: 'center', paddingHorizontal: tablet ? 32 : roomy ? 24 : 16, height: (tablet ? 88 : 78) + windowControlsInset, paddingTop: windowControlsInset }]}>
       {back ? <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => { if (router.canGoBack()) router.back(); else router.replace('/'); }} style={ui.headerButton}><Icon name="back" color={palette.ink} size={20} /></Pressable> : null}
@@ -54,7 +56,7 @@ export function Screen({ title, subtitle, children, back = false, onRefresh, tra
       <View style={ui.toolbarEnd}>{assistant && <Pressable accessibilityRole="button" accessibilityLabel="Ask the rules assistant" onPress={() => assistant.show()} style={[ui.assistantButton, roomy && { minWidth: 148, minHeight: 50, paddingHorizontal: 16, gap: 9, flexDirection: 'row' }]}><Icon name="chat" color={palette.ink} size={roomy ? 28 : 18} /><Text style={[ui.assistantLabel, roomy && { fontSize: 12, lineHeight: 14, letterSpacing: 0.8 }]}>{roomy ? 'ASK DUGOUT' : 'ASK\nDUGOUT'}</Text></Pressable>}{trailing ?? <Pressable accessibilityRole="button" accessibilityLabel="Open account" onPress={() => { if (pathname !== '/account') router.navigate('/account'); }} style={[ui.headerButton, roomy && { minWidth: 62, minHeight: 62, marginLeft: 10 }]}><Icon name="account" color={palette.ink} size={roomy ? 40 : 25} /></Pressable>}</View>
     </View>
     <KeyboardAvoidingView style={ui.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView ref={scrollRef} scrollEnabled={scrollEnabled} onScroll={onScroll} scrollEventThrottle={16} style={{ backgroundColor: palette.canvas }} contentContainerStyle={[ui.content, roomy && { maxWidth: 1180, paddingHorizontal: tablet ? 32 : 24, paddingTop: tablet ? 28 : 24, paddingBottom: 40, gap: 24 }]} keyboardShouldPersistTaps="handled" refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} tintColor={palette.accent} onRefresh={() => { setRefreshing(true); void onRefresh().finally(() => setRefreshing(false)); }} /> : undefined}>
+      <ScrollView ref={scrollRef} scrollEnabled={scrollEnabled} onScroll={tabScroll.onScroll} scrollEventThrottle={16} style={{ backgroundColor: palette.canvas }} contentContainerStyle={[ui.content, roomy && { maxWidth: 1180, paddingHorizontal: tablet ? 32 : 24, paddingTop: tablet ? 28 : 24, paddingBottom: 40, gap: 24 }, tabScroll.hidden && { paddingBottom: (roomy ? 40 : 28) + insets.bottom }]} keyboardShouldPersistTaps="handled" refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} tintColor={palette.accent} onRefresh={() => { setRefreshing(true); void onRefresh().finally(() => setRefreshing(false)); }} /> : undefined}>
         {!hideTitle && <View style={ui.intro}>{titleAction?<View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10}}><DisplayText accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[ui.title,{flex:1,minWidth:0}]}>{title.toUpperCase()}</DisplayText><View style={{flexShrink:0}}>{titleAction}</View></View>:<DisplayText accessibilityRole="header" style={ui.title}>{title.toUpperCase()}</DisplayText>}{subtitle && <Text style={ui.subtitle}>{subtitle}</Text>}</View>}
         {children}
       </ScrollView>
