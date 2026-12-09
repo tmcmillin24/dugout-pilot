@@ -6,6 +6,17 @@ Dugout Pilot only. Supabase project: `rlxscbutvxvsijgtcrbq`.
 
 Apply `supabase/migrations/202611140001_organizations.sql` in that project's SQL Editor, then update/reload the client. The migration does not modify subscriptions, trials, memberships or existing stats. Existing independent teams keep working. Native builds need no new modules.
 
+Apply `supabase/migrations/202611300001_delete_organization.sql` separately to enable the director's **Delete organization** action. It can be rerun on the same project. Running the migration installs the owner-only function and asks PostgREST to reload its schema cache. Connected teams and their data are preserved when a director uses the action.
+
+If the app reports `PGRST202` after installation, verify the exact function and parameter name in that project's SQL Editor:
+
+```sql
+select to_regprocedure('public.delete_organization(uuid)') as delete_function,
+       pg_get_function_identity_arguments(to_regprocedure('public.delete_organization(uuid)')) as arguments;
+```
+
+Expect `delete_organization(uuid)` with `p_organization_id uuid`. If the function is present with the correct parameter but the app still reports `PGRST202`, run `notify pgrst, 'reload schema';` and retry. If the function is missing, run the deletion migration above.
+
 Open **Account → Organizations**, or **Teams → Organizations · Director dashboard**. Any signed-in user can create an organization for free and receive its unique code. Organization creation retries reuse a request UUID. Each organization has one director, its creating account; an account can own multiple organizations. A team can belong to one organization at a time.
 
 New team: the optional code is submitted atomically with team creation. An invalid code rolls the team creation back. Existing team: **Teams → Manage → Team details → Organization**. Only a team owner can connect or disconnect a team. Connecting automatically enables director stats access with no separate permission toggle or warning. Independent teams skip the code.

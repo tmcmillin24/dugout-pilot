@@ -9,7 +9,7 @@ import { Button, Icon, Loading, MenuRow, Panel, Screen, Section, StatusMessage, 
 import { DirectorPlayerProfile } from '@/components/director-player-profile';
 import { Choice, Sheet, c } from '@/components/coaching-ui';
 import { ResponsiveColumns } from '@/components/responsive-columns';
-import { listOrganizations, listOrganizationTeams, organizationTeamStats, rotateOrganizationCode, deleteOrganization, disconnectTeamOrganization, type Organization, type OrganizationTeam } from '@/lib/organizations';
+import { listOrganizations, listOrganizationTeams, organizationTeamStats, rotateOrganizationCode, deleteOrganization, organizationDeleteError, disconnectTeamOrganization, type Organization, type OrganizationTeam } from '@/lib/organizations';
 import { developmentSignalLabel, organizationDevelopment } from '@/lib/organizations/development';
 import type { Board } from '@/lib/coaching/board';
 import { formatStat, groupLabels, importedGameSeason, seasonKey, teamSummary, type StatGroup } from '@/lib/coaching/stat-data';
@@ -62,7 +62,7 @@ export default function DirectorScreen(){
    setConfirmDelete(false);
    router.dismissTo('/organizations');
   } catch(e) {
-   setDeleteError(teamError(e));
+   setDeleteError(organizationDeleteError(e));
   } finally {
    lock.current=false;
    setBusy(false);
