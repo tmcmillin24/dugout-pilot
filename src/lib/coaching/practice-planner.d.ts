@@ -11,3 +11,5 @@ export function movePhase(plan:PracticePlan,index:number,direction:number):Pract
 export function regeneratePlan(plan:PracticePlan,seed:number,recent?:string[]):PracticePlan;
 
 export function swapPhaseDrill(plan:PracticePlan,index:number,drillId:string):PracticePlan;
+
+export function rebuildPracticePlan(plan:PracticePlan,seed:number,recent?:string[]):PracticePlan;

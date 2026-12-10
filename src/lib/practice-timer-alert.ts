@@ -14,6 +14,12 @@ export function supportsPracticeAlerts() {
 export function listenForPracticeAnnouncements(userId: string) {
   // iOS speech follows the silent switch. Android media speech does not.
   if (Platform.OS !== 'ios') return;
+  let voice: string | undefined;
+  void Speech.getAvailableVoicesAsync().then(voices => {
+    const enhanced = voices.filter(option => option.quality === Speech.VoiceQuality.Enhanced);
+    voice = (enhanced.find(option => option.language === 'en-US')
+      ?? enhanced.find(option => /^en[-_]/i.test(option.language)))?.identifier;
+  }).catch(() => { /* Keep the device’s default English voice. */ });
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const subscription = Notifications.addNotificationReceivedListener(notification => {
     if (AppState.currentState !== 'active') return;
@@ -23,7 +29,14 @@ export function listenForPracticeAnnouncements(userId: string) {
     if (typeof nextDrillTitle !== 'string' || !nextDrillTitle.trim()) return;
     const timer = setTimeout(() => {
       timers.delete(timer);
-      if (AppState.currentState === 'active') Speech.speak(nextDrillTitle.trim());
+      if (AppState.currentState !== 'active') return;
+      const title = nextDrillTitle
+        .replace(/\s*[+&]\s*/g, ' and ')
+        .replace(/\s+[·/–—]\s+/g, ', ')
+        .replace(/\b(\d)B\b/gi, '$1 base')
+        .replace(/\s+/g, ' ').trim();
+      if (title) Speech.speak(title, { voice, language: 'en-US', rate: 0.87, pitch: 1 });
+
     }, bellPlaybackMs);
     timers.add(timer);
   });
@@ -51,6 +64,8 @@ export function updatePracticeAlert(id: string, deadline: number | null, phaseTi
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync(channel, {
         name: 'Practice timer',
+        // The Expo barrel re-exports AndroidImportance from its channel types.
+        // eslint-disable-next-line import/namespace
         importance: Notifications.AndroidImportance.HIGH,
         sound,
         enableVibrate: true,

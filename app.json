@@ -14,7 +14,8 @@
       "requireFullScreen": false,
       "infoPlist": {
         "UIViewControllerBasedStatusBarAppearance": true,
-        "UIStatusBarStyle": "UIStatusBarStyleDarkContent"
+        "UIStatusBarStyle": "UIStatusBarStyleDarkContent",
+        "NSSupportsLiveActivities": true
       }
     },
     "android": {
@@ -31,6 +32,7 @@
     },
     "plugins": [
       "expo-router",
+      "@bacons/apple-targets",
       ["expo-notifications", { "enableRemoteNotifications": false, "sounds": ["./assets/sounds/practice-timer.wav"] }],
       "./plugins/with-responsive-launch",
       [

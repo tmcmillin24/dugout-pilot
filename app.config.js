@@ -14,6 +14,7 @@ module.exports = ({ config }) => {
     ios: {
       ...config.ios,
       bundleIdentifier: preview ? 'com.dugoutpilot.preview' : config.ios.bundleIdentifier,
+      appleTeamId: preview ? 'HMZHK4G79V' : config.ios.appleTeamId,
     },
   };
 };

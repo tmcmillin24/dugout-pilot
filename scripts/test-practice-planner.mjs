@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {drillLibrary} from '../src/lib/coaching/drill-library.js';
-import {plannerBuild,resources,availableDrills,swapStation,changeDuration,movePhase,regeneratePlan,swapPhaseDrill} from '../src/lib/coaching/practice-planner.js';
+import {plannerBuild,resources,availableDrills,swapStation,changeDuration,movePhase,regeneratePlan,rebuildPracticePlan,swapPhaseDrill} from '../src/lib/coaching/practice-planner.js';
 const defaults={environment:'indoor',focus:'hitting',minutes:90,start:'17:00',players:12,coaches:4,cages:3,turf:'full',machine:true,field:'full',age:'11U',sport:'baseball',equipment:{balls:48,gloves:18,bats:6,cones:16,nets:4,screens:2,tees:3,catcherGear:2}};
 assert.equal(drillLibrary.length,120);assert.equal(new Set(drillLibrary.map(d=>d.id)).size,120);assert.equal(new Set(drillLibrary.map(d=>d.how)).size,120);
 function check(plan){const s=plan.settings,stock=resources(s),usage={};assert.equal(plan.phases.reduce((n,p)=>n+p.duration,0),s.minutes);assert.equal(plan.phases.at(-1).end,s.minutes);assert.ok(plan.phases.every(p=>p.duration>0&&p.end-p.start===p.duration));assert.equal(plan.sizes.reduce((n,x)=>n+x,0),s.players);assert.ok(plan.stations.length<=s.coaches);assert.equal(new Set(plan.stations.map(st=>st.drillId)).size,plan.stations.length);assert.equal(new Set(plan.stations.map(st=>st.slotId)).size,plan.stations.length);if(plan.stations.some(st=>st.slotId==='field-bat'))assert.equal(plan.stations.length,1);
@@ -21,6 +21,21 @@ for(const phase of one.phases.filter(p=>p.kind==='sequential')){const drill=dril
 const idx=one.phases.findIndex(p=>p.kind==='sequential');const alt=availableDrills(one.settings).find(d=>d.id!==one.phases[idx].drillId);const oneSwap=swapPhaseDrill(one,idx,alt.id);assert.equal(oneSwap.phases[idx].drillId,alt.id);assert.equal(oneSwap.phases[idx].duration,one.phases[idx].duration);check(oneSwap);
 const ordered=movePhase(p,2,1);const regenerated=regeneratePlan(ordered,123);assert.deepEqual(regenerated.phases.map(p=>p.kind),ordered.phases.map(p=>p.kind));assert.deepEqual(regenerated.phases.map(p=>p.duration),ordered.phases.map(p=>p.duration));
 console.log('PASS: sequential single-coach activities, per-block swap, and alternate generation preserve custom ordering/timing.');
+
+const roster = Array.from({length:one.settings.players},(_,i)=>`Player ${i+1}`);
+let preview = {...one, groups:[roster]};
+for(let i=0;i<6;i++){
+ const fresh = rebuildPracticePlan(preview, 5100+i);
+ check(fresh);
+ assert.notDeepEqual(fresh.phases.map(phase=>phase.drillId),preview.phases.map(phase=>phase.drillId));
+ assert.deepEqual(fresh.groups.flat(),roster);
+ assert.deepEqual(fresh.sizes,fresh.groups.map(group=>group.length));
+ assert.equal(fresh.date,one.date);
+ preview=fresh;
+}
+const restoredLegacy = {...one,stations:one.stations.map(({drillId,...station})=>station)};
+check(rebuildPracticePlan(restoredLegacy, 32));
+console.log('PASS: repeat regeneration before starting, roster regrouping and older drafts without drill IDs.');
 
 const {readFileSync}=await import('node:fs');const vm=await import('node:vm');const ts=await import('typescript');const optionExports={};vm.runInNewContext(ts.default.transpileModule(readFileSync(new URL('../src/lib/coaching/practice-options.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.default.ModuleKind.CommonJS}}).outputText,{exports:optionExports});
 const {additionalPriorities,simplifyPracticeSetup}=optionExports;

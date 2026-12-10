@@ -18,7 +18,7 @@ export function RulesChat() {
   return <RulesConversation key={`${active?.id??'none'}:${JSON.stringify(getRulesContext(board??{}))}`} board={board} assistant={assistant}/>;
 }
 type Answer=DugoutAnswer;
-type Entry={question:string;response?:Answer;error?:string;mode:'saved'|'ai'};
+type Entry={question:string;lookup?:string;response?:Answer;error?:string;mode:'saved'|'ai'};
 type Assistant=NonNullable<ReturnType<typeof useRulesAssistant>>;
 function RulesConversation({board,assistant}:{board:ReturnType<typeof useCoaching>['board'];assistant:Assistant}) {
   const {active}=useTeams();const network=useNetworkState();
@@ -48,12 +48,13 @@ function RulesConversation({board,assistant}:{board:ReturnType<typeof useCoachin
     const q=text.trim();if(!q||locked.current)return;
     nearBottom.current=true;setError('');assistant.setPrompt('');
     const previous=messages.at(-1);
-    const lookup=previous?.response?.kind==='clarification'?`${previous.question}\n${q}`:q;
+    const expanded=previous?.response?.kind==='clarification'?`${previous.lookup??previous.question}\n${q}`:q;
+    const lookup=expanded.length<=800?expanded:q;
     const history=messages.filter(m=>m.response).slice(-2).map(m=>({question:m.question,answer:m.response!.answer}));
     locked.current=true;setBusy(true);setMessages(list=>[...list.slice(-19),{question:q,mode:'ai'}]);
     const abort=new AbortController();controller.current=abort;const timeout=setTimeout(()=>abort.abort(),120000);
     void getNetworkStateAsync().catch(()=>network).then(state=>answerDugout({question:lookup,context,history,eventNotes:board?.eventRules??'',teamId:active?.id,connected:state.isConnected!==false&&state.isInternetReachable!==false,localAvailable:availability.status==='available',signal:abort.signal,online:askRulesOnline,generate:(instructions,prompt,signal)=>runLocalModel(instructions,prompt,signal)})).then(response=>{
-      if(alive.current)setMessages(list=>[...list.slice(0,-1),{question:q,response,mode:response.route==='online'?'ai':'saved'}]);
+      if(alive.current)setMessages(list=>[...list.slice(0,-1),{question:q,lookup,response,mode:response.route==='online'?'ai':'saved'}]);
     }).catch(reason=>{if(alive.current)setMessages(list=>[...list.slice(0,-1),{question:q,error:reason instanceof Error?reason.message:'Could not finish the explanation. Please try again.',mode:'ai'}]);}).finally(()=>{clearTimeout(timeout);locked.current=false;if(alive.current)setBusy(false);});
   }
   function close(){controller.current?.abort();Keyboard.dismiss();assistant.close();}
@@ -62,7 +63,7 @@ function RulesConversation({board,assistant}:{board:ReturnType<typeof useCoachin
     void openInAppBrowser(url).catch(()=>setError('Could not open the source.'));
   }
   return <Modal supportedOrientations={['portrait', 'portrait-upside-down', 'landscape-left', 'landscape-right']} visible={assistant.open} presentationStyle="fullScreen" animationType="slide" onRequestClose={close}><View style={[s.surface,{paddingTop:insets.top,paddingLeft:insets.left,paddingRight:insets.right}]}><KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={s.keyboardFrame}><View accessibilityViewIsModal style={s.inner}>
-    <View style={s.header}><View style={s.avatar}><Icon name="chat" color={palette.white} size={24}/></View><View style={ui.flex}><DisplayText accessibilityRole="header" style={s.title}>ASK DUGOUT</DisplayText><Text numberOfLines={2} style={s.context}>{contextLabel(context)}{context.season?' · '+context.season:''}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close rules assistant" onPress={close} style={ui.headerButton}><Icon name="close" color={palette.ink} size={20}/></Pressable></View>
+    <View style={s.header}><View style={s.avatar}><Icon name="chat" color={palette.white} size={24}/></View><View style={ui.flex}><DisplayText accessibilityRole="header" style={s.title}>ASK DUGOUT</DisplayText><Text numberOfLines={2} style={s.context}>{board?.rulesContext?.sport||board?.rulesProfile==='usssa-11u-2026'?contextLabel(context):'USSSA · Tell me which sport'}{context.season?' · '+context.season:''}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close rules assistant" onPress={close} style={ui.headerButton}><Icon name="close" color={palette.ink} size={20}/></Pressable></View>
     <View style={s.connection}><View style={[s.dot,{backgroundColor:network.isConnected!==undefined&&connected?'#2B7B59':palette.muted}]}/><Text accessibilityLiveRegion="polite" numberOfLines={1} style={s.connectionText}>{connectionLabel}</Text></View>
     <ScrollView ref={scroll} style={ui.flex} onContentSizeChange={()=>{if(nearBottom.current)scroll.current?.scrollToEnd({animated:true});}} onLayout={()=>{if(nearBottom.current)scroll.current?.scrollToEnd({animated:false});}} onScroll={event=>{const {contentOffset,contentSize,layoutMeasurement}=event.nativeEvent;nearBottom.current=contentSize.height-contentOffset.y-layoutMeasurement.height<80;}} scrollEventThrottle={16} keyboardDismissMode={Platform.OS==='ios'?'interactive':'on-drag'} keyboardShouldPersistTaps="handled" contentContainerStyle={s.conversation}>
       {!messages.length&&<><View style={s.bot}><Text style={s.message}>Describe the play. I’ll explain the ruling and show the reference.</Text></View><View style={s.suggestions}>{['Explain the infield fly rule.','What bats are allowed?','Can a pitcher throw tomorrow?'].map(q=><Pressable key={q} accessibilityRole="button" onPress={()=>send(q)} style={s.suggestion}><Text style={s.suggestionText}>{q}</Text><Icon name="arrow" color={palette.accent} size={14}/></Pressable>)}</View></>}

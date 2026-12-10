@@ -11,7 +11,7 @@ function allocate(s,seed,recent=[],locked=[]){const stock=resources(s),slots=lan
  const ranked=drillLibrary.filter(d=>eligible(d,s)&&d.minPlayers<=Math.max(1,Math.floor(s.players/max))).map(drill=>({drill,score:rng()+ (priorities.includes(drill.category)?3:0)-(recent.includes(drill.id)?5:0)})).sort((a,b)=>b.score-a.score);
  for(const {drill}of ranked){if(picks.length===max)break;if(picks.some(p=>p.drillId===drill.id))continue;const slot=slots.find(slot=>fits(drill,slot,stock));if(!slot)continue;for(const [key,count]of Object.entries(drill.requirements))stock[key]-=count;reserveSlot(slots,slot);picks.push({drillId:drill.id,name:drill.name,how:drill.how+` Coaching cue: ${drill.cue}`,where:slot.label,slotId:slot.id,setup:drill.setup});}
  // A coach-led dry block is possible even when no safe live-ball lane/equipment exists.
- if(!picks.length){const d=drillLibrary.find(d=>eligible(d,s)&&d.space==='lane'&&!Object.keys(d.requirements).length);picks.push({drillId:d.id,name:d.name,how:d.how+` Coaching cue: ${d.cue}`,where:'Coach-designated safe space · dry reps only',slotId:'dry',setup:0});}
+ if(!picks.length){const d=ranked.find(({drill})=>drill.space==='lane'&&!Object.keys(drill.requirements).length)?.drill;picks.push({drillId:d.id,name:d.name,how:d.how+` Coaching cue: ${d.cue}`,where:'Coach-designated safe space · dry reps only',slotId:'dry',setup:0});}
  return picks;
 }
 export function retime(phases){let offset=0;return phases.map(p=>{const next={...p,start:offset,end:offset+p.duration};offset=next.end;return next;});}
@@ -36,3 +36,28 @@ export function regeneratePlan(plan,seed,recent=[]){
  return {...plan,...next,phases:retime(phases)};
 }
 export function swapPhaseDrill(plan,index,drillId){const phase=plan.phases[index];if(phase.locked||phase.kind!=='sequential')throw Error('Choose an unlocked single-group drill block.');const replacement=swapStation({...plan,stations:[plan.stations[0]],phases:[]},0,drillId).stations[0];return {...plan,stations:phase.sequence===0?[replacement]:plan.stations,phases:plan.phases.map((p,i)=>i===index?{...p,drillId:replacement.drillId,title:replacement.name,detail:replacement.how,where:replacement.where}:p)};}
+
+export function rebuildPracticePlan(plan, seed, recent = []) {
+ const previousDrills = [...plan.stations, ...plan.phases].map(block => block.drillId).filter(Boolean);
+ const hasLocks = plan.stations.some(station => station.locked) || plan.phases.some(phase => phase.locked);
+ const signature = value => [...value.stations, ...value.phases].map(block => block.drillId ?? '').join('|');
+ const previous = signature(plan);
+ for (let attempt = 0; attempt < 12; attempt++) {
+  const nextSeed = seed + attempt * 7919;
+  const fresh = hasLocks
+   ? regeneratePlan(plan, nextSeed, [...recent, ...previousDrills])
+   : plannerBuild(plan.settings, {seed: nextSeed, recent: [...recent, ...previousDrills]});
+  if (signature(fresh) === previous) continue;
+  if (hasLocks) return fresh;
+  const names = plan.groups?.flat();
+  let offset = 0;
+  const groups = names ? fresh.sizes.map(size => {
+   const group = names.slice(offset, offset + size);
+   offset += size;
+   return group;
+  }) : undefined;
+  return {...plan, ...fresh, groups};
+ }
+ if (hasLocks) throw Error('No other drills fit with these blocks locked. Unlock a block or adjust the setup.');
+ throw Error('There are no different drills for this setup. Adjust the space, equipment, or focus, then try again.');
+}
