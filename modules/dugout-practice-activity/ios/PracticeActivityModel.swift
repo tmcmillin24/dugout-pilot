@@ -73,7 +73,10 @@ public actor PracticeActivityStore {
       state = next
       await activity.update(next.content)
     } else {
-      _ = try Activity.request(attributes: .init(sessionID: next.sessionID), content: next.content, pushType: nil)
+      let attributes = PracticeActivityAttributes(sessionID: next.sessionID)
+      _ = try Activity<PracticeActivityAttributes>.request(
+        attributes: attributes, content: next.content, pushType: nil
+      )
       state = next
     }
     return true
