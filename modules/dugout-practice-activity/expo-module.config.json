@@ -1,0 +1,4 @@
+{
+  "platforms": ["apple"],
+  "apple": { "modules": ["DugoutPracticeActivityModule"], "podspecPath": "ios/DugoutPracticeActivity.podspec" }
+}
