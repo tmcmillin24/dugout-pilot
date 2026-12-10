@@ -5,8 +5,8 @@ import { EmptyState } from '@/components/empty-state';
 import { PlanGate } from '@/components/plan-access';
 import { StatsPracticeFocus } from '@/components/stats-practice-focus';
 import { ResponsiveColumns } from '@/components/responsive-columns';
-import { drillGuideChoices } from '@/lib/coaching/drill-guide';
-import { DrillGuideSheet, type GuideSelection } from '@/components/drill-guide';
+import { drillGuideChoices, drillInstructions } from '@/lib/coaching/drill-guide';
+import { DrillDetails, DrillGuideSheet, type GuideSelection } from '@/components/drill-guide';
 import { TimerDurationPicker } from '@/components/timer-duration-picker';
 import { TimeField } from '@/components/time-field';
 import { additionalPriorities, simplifyPracticeSetup } from '@/lib/coaching/practice-options';
@@ -20,7 +20,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
-import { Icon, Panel, Section, StatusMessage, palette, ui } from '@/components/app-ui';
+import { Icon, Panel, StatusMessage, palette, ui } from '@/components/app-ui';
 import { Choice, CoachingScreen, Field, FieldRow, Sheet, c } from '@/components/coaching-ui';
 import { DisplayText } from '@/components/sports-type';
 import { useAuth } from '@/providers/auth-provider';
@@ -29,6 +29,7 @@ import { useCoaching } from '@/providers/coaching-provider';
 import { build, focusLabel, formatClock, practiceName } from '@/lib/coaching/practice-engine';
 import { defaultPracticeSettings, type PracticePlan, type PracticeSettings } from '@/lib/coaching/practice';
 
+type DrillTarget = { kind: 'phase'; index: number } | { kind: 'station'; index: number; fromPhase?: number };
 type Draft = { date: string; settings: PracticeSettings; useRoster: boolean; attendeeIds?:string[]; preview?: PracticePlan; selected?: string; mode: 'builder' | 'sessions'; phase: number; deadline: number | null; seconds: number; live?: boolean; liveUpdatedAt?: number };
 const initial: Draft = { date: '', settings: defaultPracticeSettings, useRoster: false, mode: 'builder', phase: 0, deadline: null, seconds: 0 };
 export default function PracticeScreen() {
@@ -37,9 +38,13 @@ export default function PracticeScreen() {
 }
 function PracticeWorkspace({ storageKey }: { storageKey: string }) {
   const { board, writable, busy, commit } = useCoaching(); const { active } = useTeams();
-  const [draft, setDraft] = useState<Draft>(initial); const [ready, setReady] = useState(false); const [message, setMessage] = useState(''); const [edit, setEdit] = useState<number | null>(null); const [deleteOpen, setDeleteOpen] = useState(false);
+  const [draft, setDraft] = useState<Draft>(initial); const [ready, setReady] = useState(false); const [message, setMessage] = useState(''); const [drillTarget, setDrillTarget] = useState<DrillTarget | null>(null);
+  const [editingBlock, setEditingBlock] = useState(false); const [deleteOpen, setDeleteOpen] = useState(false);
   const [guide,setGuide]=useState<GuideSelection|null>(null);
-  const [editingSetup,setEditingSetup]=useState(false);
+  const [editingSetup, setEditingSetup] = useState(false);
+  const [setupOptions, setSetupOptions] = useState(false);
+  const [planOptions, setPlanOptions] = useState(false);
+  const [drillList, setDrillList] = useState<'schedule' | 'stations'>('schedule');
   const [savingPlan, setSavingPlan] = useState(false);
   const [regenerationStatus, setRegenerationStatus] = useState('');
   const [regenerationFailed, setRegenerationFailed] = useState(false);
@@ -170,7 +175,8 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
     if (!previous || savingPlan) return;
     try {
       const next = rebuildPracticePlan(previous, seed, recent);
-      setEdit(null);
+      setDrillTarget(null);
+      setEditingBlock(false);
       setTimerEdit(null);
       change({ preview: {...next, id: randomUUID()}, selected: undefined,
         mode: 'builder', settings: next.settings, date: next.date, live: false, deadline: null, phase: 0,
@@ -215,39 +221,266 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
       setSavingPlan(false);
     }
   }
-  function select(id: string) { setRegenerationStatus(''); const p = board!.practicePlans?.find(p => p.id === id); change({ selected: id, live: false, settings:p?.settings??draft.settings,date:p?.date??draft.date,phase: 0, seconds: (p?.phases[0]?.duration ?? 0) * 60, deadline: null }); }
-  return <>
-    <View style={p.tabs}>{([{value:'builder',label:'BUILD PRACTICE'},{value:'sessions',label:`SAVED · ${board.practicePlans?.length??0}`}] as const).map(tab=><Pressable key={tab.value} accessibilityRole="tab" accessibilityState={{selected:draft.mode===tab.value}} onPress={()=>change({mode:tab.value})} style={[p.tab,draft.mode===tab.value&&p.tabActive]}><Text style={[p.tabText,draft.mode===tab.value&&p.tabTextActive]}>{tab.label}</Text></Pressable>)}</View>
-    <Button secondary onPress={()=>setGuide({name:'Drill guides',choices:drillGuideChoices()})}>BROWSE DRILL GUIDES · 120</Button><StatusMessage text={message} /><DrillGuideSheet selection={guide} onClose={()=>setGuide(null)} onSelect={setGuide}/>
-    {draft.mode === 'builder' ? (!plan||editingSetup ? <><StatsPracticeFocus board={board} onFocus={focus=>setting('focus',focus)}/><View style={p.setupCard}><Section title="Session details"><ResponsiveColumns minimum={210} gap={12}><View style={c.group}><DateField compact label="Date" value={draft.date} onChange={date => change({ date })} /></View><View style={c.group}><Choice label="Duration" value={String(s.minutes)} options={numericOptions([45,60,75,90,105,120], ' minutes')} onChange={v => setting('minutes', Number(v))} /></View><View style={c.group}><TimeField label="Start time" value={s.start} onChange={v => setting('start', v)} /></View></ResponsiveColumns><ResponsiveColumns minimum={210} gap={12}><View style={c.group}><Choice label="Focus" value={s.focus} options={Object.entries(focusLabel).map(([value, label]) => ({ value, label }))} onChange={v => setting('focus', v as PracticeSettings['focus'])} /></View><View style={c.group}><PriorityControls settings={s} onChange={settings=>change({settings})}/></View><View style={c.group}><Choice label="Location" value={s.environment} options={[{ value: 'indoor', label: 'Indoor' }, { value: 'outdoor', label: 'Outdoor' }]} onChange={v => setting('environment', v as PracticeSettings['environment'])} /></View></ResponsiveColumns></Section></View><ResponsiveColumns><View style={p.setupCard}><Section title="Attendance"><Choice label="Player attendance" value={draft.useRoster ? 'roster' : 'count'} options={[{ value: 'count', label: 'Enter player count' }, ...(board.players.length > 0 ? [{ value: 'roster', label: `Use team roster (${board.players.length})` }] : [])]} onChange={v => change({ useRoster: v === 'roster' })} /><FieldRow><Choice fill label="Players attending" value={String(draft.useRoster?attending.length:s.players)} options={numericOptions([...new Set([...(draft.useRoster?[attending.length]:[]),...Array.from({ length: 18 }, (_, i) => i + 1)])])} disabled={draft.useRoster} onChange={v => setting('players', Number(v))} /><Choice fill label="Coaches" value={String(s.coaches)} options={numericOptions([1,2,3,4,5,6])} onChange={v => setting('coaches', Number(v))} /></FieldRow>{draft.useRoster&&<AttendanceControls players={board.players} ids={attending.map(p=>p.id)} onChange={attendeeIds=>change({attendeeIds})}/>}<Text style={c.small}>Age / sport: {getRulesContext(board).age||'Not set'} · {getRulesContext(board).sport}.</Text>
-    </Section></View><View style={p.setupCard}><Section title="Space & equipment"><EquipmentControls settings={s} onChange={settings=>change({settings})}/></Section></View></ResponsiveColumns><Button onPress={()=>generate(Date.now())}>BUILD PRACTICE</Button><Text style={p.draftNote}>Draft saved on this device as you go.</Text></> : <Panel><View style={ui.inset}><DisplayText style={c.headline}>{focusLabel[plan.settings.focus].toUpperCase()}</DisplayText><Text style={c.small}>{plan.date?displayDate(plan.date):'Date TBD'} · {plan.settings.minutes} min · {plan.settings.players} players · {plan.settings.coaches} coaches</Text><Button secondary onPress={()=>setEditingSetup(true)}>ADJUST SETUP</Button></View></Panel>) : <Section title="Team sessions">{board.practicePlans?.length ? <Choice label="Saved practice" value={draft.selected ?? ''} options={[{ value: '', label: 'Choose a saved practice' }, ...board.practicePlans.map(p => ({ value: p.id, label: `${p.name} · ${p.date ? displayDate(p.date) : 'Date TBD'}` }))]} onChange={select} /> : <EmptyState icon="clock" title="Your first practice starts here" description="Build a session, review the stations, then save it for your coaching staff." action="BUILD A PRACTICE" onPress={()=>change({mode:'builder'})}/>}</Section>}
-    {plan && <>
-      <Section title={plan.name}><Text style={c.small}>{plan.date ? displayDate(plan.date) : 'Date TBD'} · {plan.settings.minutes} min · {plan.settings.players} players · {plan.settings.environment}</Text>
-        <Text style={ui.body}>Drills: {practiceDrillNames(plan).join(' · ')}</Text>
-        {!editingSetup && <Button disabled={savingPlan} onPress={()=>regenerate(Date.now())}>GENERATE NEW PRACTICE PLAN</Button>}
-        <StatusMessage text={regenerationStatus} error={regenerationFailed} />
-        {!draft.selected && <Button disabled={!writable || savingPlan} onPress={() => { void savePlan(); }}>SAVE TO TEAM</Button>}
-        <View style={c.row}><View style={c.grow}><Button secondary onPress={() => { const text = `${active?.name} · ${plan.name}\n${plan.date ? displayDate(plan.date) : 'Date TBD'}\n\n` + plan.phases.map(p => `${formatClock(plan.settings.start,p.start)} · ${p.duration} min · ${p.title}\n${p.detail}`).join('\n\n') + '\n\nSTATIONS\n' + plan.stations.map((v,i) => `Coach ${i+1}: ${v.name} (${v.where})\n${v.how}`).join('\n\n') + '\n\nGROUPS\n' + plan.sizes.map((size,i) => `Group ${String.fromCharCode(65+i)} (${size}): ${plan.groups?.[i]?.map(formatPlayerName).join(', ') || 'Assign at practice'}`).join('\n') + '\n\nROTATIONS\n' + plan.stations.map((_,round) => `Round ${round+1}: ` + plan.stations.map((_,group) => `${String.fromCharCode(65+group)} → ${plan.stations[(group+round)%plan.stations.length].name}`).join('; ')).join('\n'); void Share.share({ message: text }).catch(() => setMessage('Could not open sharing.')); }}>SHARE PLAN</Button></View>{draft.selected && <View style={c.grow}><Button secondary disabled={!writable} onPress={() => setDeleteOpen(true)}>DELETE</Button></View>}</View>
-      </Section>
-      <Panel><View style={[ui.inset, { backgroundColor: '#082E4B' }]}><Text style={{ color: '#C2D2DF' }}>BLOCK {selectedPhase + 1} OF {plan.phases.length}</Text><DisplayText style={{ color: 'white', fontSize: 28 }}>{plan.phases[selectedPhase].title}</DisplayText><DisplayText style={{ color: '#FF986B', fontSize: 48 }}>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</DisplayText><View style={p.timerActions}><View style={c.grow}><Button secondary disabled={selectedPhase === 0} onPress={() => change({ phase: selectedPhase - 1, deadline: null, seconds: plan.phases[selectedPhase - 1].duration * 60 })}>BACK</Button></View><View style={c.grow}><Button onDark onPress={() => { const timestamp = Date.now(); setNow(timestamp); change(draft.deadline && seconds > 0 ? { seconds: Math.max(0, Math.ceil((draft.deadline - timestamp) / 1000)), deadline: null } : { live: true, seconds: draft.seconds || plan.phases[selectedPhase].duration * 60, deadline: timestamp + (draft.seconds || plan.phases[selectedPhase].duration * 60) * 1000 }); }}>{draft.deadline && seconds > 0 ? 'PAUSE' : seconds === 0 ? 'RESTART' : 'START'}</Button></View><View style={c.grow}><Button secondary disabled={selectedPhase === plan.phases.length - 1} onPress={() => change({ phase: selectedPhase + 1, deadline: null, seconds: plan.phases[selectedPhase + 1].duration * 60 })}>NEXT</Button></View></View><Button secondary onPress={openTimerEdit}>EDIT TIMER</Button><Text accessibilityLiveRegion="polite" style={{ color: '#C2D2DF' }}>{timerStatus&&`${timerStatus} `}{alertStatus || (supportsPracticeAlerts() ? 'Finish alerts follow your device’s sound and vibration settings.' : 'Timer stays in sync when you return to this tab.')}</Text></View></Panel>
-      <ResponsiveColumns><Section title="Session timeline"><Panel>{plan.phases.map((phase,i) => <View key={i} style={c.item}><Text style={c.small}>{formatClock(plan.settings.start,phase.start)}–{formatClock(plan.settings.start,phase.end)} · {phase.duration} MIN</Text><View style={p.drillHeading}><DisplayText style={[c.headline,c.grow]}>{phase.title}</DisplayText><DrillLock title={phase.title} locked={!!phase.locked} disabled={savingPlan || (!!draft.selected && (!writable || busy))} onPress={()=>toggleDrillLock('phases',i)} /></View><Text style={ui.body}>{phase.detail}</Text>{phase.where && <Text style={c.small}>{phase.where}</Text>}<Button secondary onPress={()=>{if(phase.rotation!==undefined)setGuide({name:'Station drill guides',choices:(phase.stations??plan.stations).map(station=>({id:station.drillId,name:station.name,where:station.where,notes:station.how}))});else setGuide({id:phase.drillId,kind:phase.kind,name:phase.title,where:phase.where,notes:phase.detail});}}>{phase.rotation!==undefined?'VIEW STATION GUIDES':'VIEW COACH GUIDE'}</Button>
-{!draft.selected&&<Pressable disabled={phase.locked} accessibilityRole="button" accessibilityLabel={`Edit ${phase.title}`}  onPress={()=>setEdit(i)} style={p.editLink}><Text style={p.editText}>EDIT BLOCK</Text></Pressable>}{!draft.selected&&!phase.locked&&<View style={c.row}><View style={c.grow}><Button secondary disabled={i===0||plan.phases[i-1]?.locked} onPress={()=>updatePlan(movePhase(plan,i,-1))}>MOVE UP</Button></View><View style={c.grow}><Button secondary disabled={i===plan.phases.length-1||plan.phases[i+1]?.locked} onPress={()=>updatePlan(movePhase(plan,i,1))}>MOVE DOWN</Button></View></View>}{phase.rotation !== undefined && <Text style={c.small}>{plan.stations.map((_,g) => `Group ${String.fromCharCode(65+g)} → ${plan.stations[(g+phase.rotation!)%plan.stations.length].name}`).join('\n')}</Text>}</View>)}</Panel></Section>
-      <Section title="Stations & groups"><Panel>{plan.stations.map((station,i) => <View key={i} style={c.item}><View style={p.drillHeading}><DisplayText style={[c.headline,c.grow]}>COACH {i+1} · {station.name}</DisplayText><DrillLock title={station.name} locked={!!station.locked} disabled={savingPlan || (!!draft.selected && (!writable || busy))} onPress={()=>toggleDrillLock('stations',i)} /></View><Text style={c.small}>{station.where}</Text><Text style={ui.body}>{station.how}</Text><Button secondary onPress={()=>setGuide({id:station.drillId,name:station.name,where:station.where,notes:station.how})}>HOW TO RUN THIS DRILL</Button><Text style={ui.rowTitle}>Group {String.fromCharCode(65+i)} · {plan.sizes[i]} players</Text><Text style={c.small}>{plan.groups?.[i]?.map(formatPlayerName).join(', ') || 'Assign players at practice'}</Text>{!draft.selected&&station.drillId&&<>{!station.locked&&!plan.phases.some(p=>p.locked&&(p.kind==='rotation'||(p.kind==='sequential'&&p.sequence===0)))&&<StationPicker plan={plan} index={i} onPick={id=>safely(()=>updatePlan(swapStation(plan,i,id)))}/>}</>}</View>)}</Panel></Section>
-      </ResponsiveColumns>{draft.selected && <Button secondary onPress={() => change({ preview: { ...plan, id: randomUUID() }, selected: undefined, mode: 'builder', date: plan.date, settings: plan.settings, deadline: null })}>EDIT A COPY</Button>}
+  function select(id: string) {
+    setRegenerationStatus('');
+    setDrillList('schedule');
+    const saved = board?.practicePlans?.find(item => item.id === id);
+    change({ selected: id || undefined, live: false, settings: saved?.settings ?? draft.settings, date: saved?.date ?? draft.date,
+      phase: 0, seconds: (saved?.phases[0]?.duration ?? 0) * 60, deadline: null });
+  }
+  function openDrill(target: DrillTarget) {
+    setEditingBlock(false);
+    setDrillTarget(target);
+  }
+  function selectPhase(index: number) {
+    const phase = plan?.phases[index];
+    if (!phase) return;
+    change({ phase: index, deadline: null, seconds: phase.duration * 60 });
+  }
+  function toggleTimer(timestamp: number) {
+    const current = latest.current;
+    const phase = plan?.phases[current.phase];
+    if (!phase) return;
+    setNow(timestamp);
+    if (current.deadline && current.deadline > timestamp) {
+      change({ seconds: Math.ceil((current.deadline - timestamp) / 1000), deadline: null });
+      return;
+    }
+    const remaining = current.seconds || phase.duration * 60;
+    change({ live: true, seconds: remaining, deadline: timestamp + remaining * 1000 });
+  }
+  function sharePlan() {
+    if (!plan) return;
+    const timeline = plan.phases.map(phase => `${formatClock(plan.settings.start, phase.start)} · ${phase.duration} min · ${phase.title}\n${phase.detail}`).join('\n\n');
+    const stations = plan.stations.map((station,index) => `Coach ${index + 1}: ${station.name} (${station.where})\n${station.how}`).join('\n\n');
+    const groups = plan.sizes.map((size,index) => `Group ${String.fromCharCode(65 + index)} (${size}): ${plan.groups?.[index]?.map(formatPlayerName).join(', ') || 'Assign at practice'}`).join('\n');
+    const rotations = plan.stations.map((_,round) => `Round ${round + 1}: ${plan.stations.map((__,group) => `${String.fromCharCode(65 + group)} → ${plan.stations[(group + round) % plan.stations.length].name}`).join('; ')}`).join('\n');
+    const text = `${active?.name} · ${plan.name}\n${plan.date ? displayDate(plan.date) : 'Date TBD'}\n\n${timeline}\n\nSTATIONS\n${stations}\n\nGROUPS\n${groups}\n\nROTATIONS\n${rotations}`;
+    void Share.share({ message: text }).catch(() => setMessage('Could not open sharing.'));
+  }
+
+  const showSetup = draft.mode === 'builder' && (!plan || editingSetup);
+  const showPlan = plan && !showSetup && (draft.mode === 'builder' || !!draft.selected);
+  const hasStations = !!plan?.stations.length;
+  const activePhase = plan?.phases[selectedPhase];
+  const running = !!draft.deadline && seconds > 0;
+  const phaseIndex = drillTarget?.kind === 'phase' ? drillTarget.index : -1;
+  const phase = plan?.phases[phaseIndex];
+  const stationIndex = drillTarget?.kind === 'station' ? drillTarget.index : -1;
+  const fromPhase = drillTarget?.kind === 'station' ? drillTarget.fromPhase : undefined;
+  const rotation = phase?.rotation ?? (fromPhase !== undefined ? plan?.phases[fromPhase]?.rotation : undefined);
+  const stations = (fromPhase === undefined ? phase?.stations : plan?.phases[fromPhase]?.stations) ?? plan?.stations ?? [];
+  const station = stations[stationIndex];
+  const canSwapStation = !!plan && stationIndex >= 0 && !draft.selected && !!station?.drillId && !station.locked &&
+    station.drillId === plan.stations[stationIndex]?.drillId &&
+    !plan.phases.some(block => block.locked && (block.kind === 'rotation' || (block.kind === 'sequential' && block.sequence === 0)));
+  const canLock = !savingPlan && (!draft.selected || (writable && !busy));
+  const groupLabel = (index: number) => `Group ${String.fromCharCode(65 + index)}`;
+  const stationGroup = (index: number) => (index - (rotation ?? 0) + stations.length) % stations.length;
+  function phaseSummary(item: NonNullable<typeof activePhase>) {
+    if (item.rotation !== undefined) return (item.stations ?? plan?.stations ?? []).map(drill => drill.name).join(' · ');
+    return drillInstructions(item.detail)[0];
+  }
+  return <View style={p.workspace}>
+    <View style={p.navigation}>
+      <View style={p.tabs}>
+        {([{ value: 'builder', label: 'Plan' }, { value: 'sessions', label: 'Saved' }] as const).map(tab =>
+          <Pressable key={tab.value} accessibilityRole="tab" accessibilityState={{ selected: draft.mode === tab.value }}
+            onPress={() => { setEditingSetup(false); change({ mode: tab.value }); }}
+            style={[p.tab, draft.mode === tab.value && p.tabActive]}>
+            <Text style={[p.tabText, draft.mode === tab.value && p.tabTextActive]}>{tab.label}</Text>
+          </Pressable>)}
+      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel="Browse drill library"
+        onPress={() => setGuide({ name: 'Drill library', choices: drillGuideChoices() })} style={p.libraryButton}>
+        <Icon name="book" size={17} /><Text style={p.linkText}>Drills</Text>
+      </Pressable>
+    </View>
+    <StatusMessage text={message} />
+    <DrillGuideSheet selection={guide} onClose={() => setGuide(null)} onSelect={setGuide} />
+
+    {showSetup && <Panel style={p.panel}>
+      <View style={p.card}>
+        <View style={c.row}>
+          <Text accessibilityRole="header" style={[p.sectionTitle, c.grow]}>Practice setup</Text>
+          {editingSetup && <TextAction label="Back to plan" onPress={() => setEditingSetup(false)} />}
+        </View>
+        <ResponsiveColumns minimum={280} gap={12}>
+          <FieldRow><Choice fill label="Focus" value={s.focus} options={Object.entries(focusLabel).map(([value, label]) => ({ value, label }))} onChange={value => setting('focus', value as PracticeSettings['focus'])} />
+            <Choice fill label="Duration" value={String(s.minutes)} options={numericOptions([45, 60, 75, 90, 105, 120], ' min')} onChange={value => setting('minutes', Number(value))} /></FieldRow>
+          <FieldRow>
+            <View style={p.setupField}><DateField compact label="Date" value={draft.date} onChange={date => change({ date })} /></View>
+            <View style={p.setupField}><TimeField label="Start time" value={s.start} onChange={value => setting('start', value)} /></View>
+          </FieldRow>
+        </ResponsiveColumns>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: setupOptions }} style={p.optionRow} onPress={() => setSetupOptions(open => !open)}>
+          <View style={c.grow}><Text style={ui.rowTitle}>Players, space & equipment</Text>
+            <Text style={c.small}>{draft.useRoster ? attending.length : s.players} players · {s.coaches} {s.coaches === 1 ? 'coach' : 'coaches'} · {s.environment}</Text></View>
+          <Icon name={setupOptions ? 'minus' : 'plus'} size={17} />
+        </Pressable>
+        {setupOptions && <View style={p.setupOptions}>
+          <ResponsiveColumns minimum={270} gap={14}>
+            <View style={c.stack}>
+              <Choice label="Player attendance" value={draft.useRoster ? 'roster' : 'count'} options={[{ value: 'count', label: 'Enter player count' }, ...(board.players.length ? [{ value: 'roster', label: `Use team roster (${board.players.length})` }] : [])]} onChange={value => change({ useRoster: value === 'roster' })} />
+              <FieldRow><Choice fill label="Players" value={String(draft.useRoster ? attending.length : s.players)} options={numericOptions([...new Set([...(draft.useRoster ? [attending.length] : []), ...Array.from({ length: 18 }, (_, i) => i + 1)])])} disabled={draft.useRoster} onChange={value => setting('players', Number(value))} />
+                <Choice fill label="Coaches" value={String(s.coaches)} options={numericOptions([1, 2, 3, 4, 5, 6])} onChange={value => setting('coaches', Number(value))} /></FieldRow>
+              {draft.useRoster && <AttendanceControls players={board.players} ids={attending.map(player => player.id)} onChange={attendeeIds => change({ attendeeIds })} />}
+              <PriorityControls settings={s} onChange={settings => change({ settings })} />
+            </View>
+            <View style={c.stack}>
+              <Choice label="Location" value={s.environment} options={[{ value: 'indoor', label: 'Indoor' }, { value: 'outdoor', label: 'Outdoor' }]} onChange={value => setting('environment', value as PracticeSettings['environment'])} />
+              <EquipmentControls settings={s} onChange={settings => change({ settings })} />
+            </View>
+          </ResponsiveColumns>
+          <StatsPracticeFocus board={board} onFocus={focus => setting('focus', focus)} />
+        </View>}
+        <Button onPress={() => generate(Date.now())}>{editingSetup ? 'Build with these settings' : 'Build practice'}</Button>
+      </View>
+    </Panel>}
+
+    {draft.mode === 'sessions' && (board.practicePlans?.length ?
+      <Choice label="Saved practice" value={draft.selected ?? ''} options={board.practicePlans.map(item => ({ value: item.id, label: `${item.name}${item.date ? ` · ${displayDate(item.date)}` : ''}` }))} onChange={select} /> :
+      <EmptyState icon="clock" title="No saved practices" description="Build a practice and save it for your coaching staff." action="Build a practice" onPress={() => change({ mode: 'builder' })} />)}
+
+    {showPlan && activePhase && <>
+      <Panel style={p.panel}>
+        <View style={p.card}>
+          <View style={c.row}>
+            <View style={c.grow}>
+              <Text accessibilityRole="header" style={p.sectionTitle}>{plan.name}</Text>
+              <Text style={c.small}>{[plan.date && displayDate(plan.date), `${plan.settings.minutes} min`, `${plan.settings.players} players`].filter(Boolean).join(' · ')}</Text>
+            </View>
+            <IconAction icon="more" label="Practice options" onPress={() => { setDeleteOpen(false); setPlanOptions(true); }} />
+          </View>
+          <View style={p.actions}>
+            <TextAction label="Generate new plan" disabled={savingPlan} onPress={() => regenerate(Date.now())} />
+            {!draft.selected && <TextAction label="Save to team" disabled={!writable || savingPlan} onPress={() => { void savePlan(); }} />}
+          </View>
+          <StatusMessage text={regenerationStatus} error={regenerationFailed} />
+        </View>
+      </Panel>
+
+      <ResponsiveColumns minimum={315} gap={16}>
+        <View style={p.timer}>
+          <View style={c.row}>
+            <Text style={[p.timerLabel, c.grow]}>Block {selectedPhase + 1} of {plan.phases.length}</Text>
+            <TextAction label="Edit time" light onPress={openTimerEdit} />
+          </View>
+          <Text style={p.timerTitle}>{activePhase.title}</Text>
+          <DisplayText style={p.time}>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</DisplayText>
+          <View style={p.timerActions}>
+            <IconAction icon="back" label="Previous drill" light disabled={selectedPhase === 0} onPress={() => selectPhase(selectedPhase - 1)} />
+            <View style={c.grow}><Button onDark onPress={() => toggleTimer(Date.now())}>{running ? 'Pause' : seconds === 0 ? 'Restart' : 'Start'}</Button></View>
+            <IconAction icon="arrow" label="Next drill" light disabled={selectedPhase === plan.phases.length - 1} onPress={() => selectPhase(selectedPhase + 1)} />
+          </View>
+          <TextAction light label={activePhase.rotation !== undefined ? 'See station assignments' : 'How to run this drill'} onPress={() => openDrill({ kind: 'phase', index: selectedPhase })} />
+          {!!(timerStatus || alertStatus) && <Text accessibilityLiveRegion="polite" style={p.timerLabel}>{[timerStatus, alertStatus].filter(Boolean).join(' ')}</Text>}
+        </View>
+
+        <View style={p.drills}>
+          <View style={c.row}><Text accessibilityRole="header" style={[p.sectionTitle, c.grow]}>Practice plan</Text>
+            {hasStations && <TextAction label={drillList === 'stations' ? 'Schedule' : 'Stations'} onPress={() => setDrillList(current => current === 'stations' ? 'schedule' : 'stations')} />}
+          </View>
+          <Panel style={p.panel}>
+            {hasStations && drillList === 'stations' ? plan.stations.map((item, index) =>
+              <DrillRow key={`${plan.id}:station:${index}`} label={`Coach ${index + 1} · ${plan.sizes[index]} players`} title={item.name}
+                summary={drillInstructions(item.how)[0]} locked={!!item.locked} lockDisabled={!canLock}
+                onOpen={() => openDrill({ kind: 'station', index })} onLock={() => toggleDrillLock('stations', index)} />) :
+              plan.phases.map((item, index) =>
+                <DrillRow key={`${plan.id}:phase:${index}`} label={`${formatClock(plan.settings.start, item.start)} · ${item.duration} min`} title={item.title}
+                  current={index === selectedPhase} summary={phaseSummary(item)} locked={!!item.locked} lockDisabled={!canLock}
+                  onOpen={() => openDrill({ kind: 'phase', index })} onLock={() => toggleDrillLock('phases', index)} />)}
+          </Panel>
+        </View>
+      </ResponsiveColumns>
+
+      <Sheet title="Practice options" open={planOptions} onClose={() => setPlanOptions(false)} maxWidth={420}>
+        {!draft.selected && <Button secondary onPress={() => { setPlanOptions(false); setEditingSetup(true); change({mode:'builder'}); }}>Adjust setup</Button>}
+        {draft.selected && <Button secondary onPress={() => {
+          setPlanOptions(false);
+          const preview = { ...plan, id: randomUUID() };
+          change({ preview, selected: undefined, mode: 'builder', date: plan.date, settings: plan.settings, phase: 0, seconds: preview.phases[0].duration * 60, deadline: null });
+        }}>Edit a copy</Button>}
+        <Button secondary onPress={sharePlan}>Share plan</Button>
+        {draft.selected && <TextAction label={deleteOpen ? 'Keep practice' : 'Delete saved practice'} danger disabled={!writable} onPress={() => setDeleteOpen(open => !open)} />}
+        {deleteOpen && <><Text style={ui.body}>Remove {plan.name} from saved practices?</Text><Button disabled={!writable} onPress={() => {
+          void commit(b => ({ ...b, practicePlans: (b.practicePlans ?? []).filter(item => item.id !== plan.id), activePracticeId: b.activePracticeId === plan.id ? '' : b.activePracticeId })).then(ok => {
+            if (ok) { change({ selected: undefined, preview: undefined, deadline: null, seconds: 0 }); setPlanOptions(false); setDeleteOpen(false); }
+            else setMessage('Practice was not deleted. Check the team sync message.');
+          });
+        }}>Confirm delete</Button></>}
+      </Sheet>
+
+      <Sheet title={station?.name ?? phase?.title ?? 'Drill'} open={!!drillTarget} onClose={() => setDrillTarget(null)}>
+        {station && <>
+          {fromPhase !== undefined && <TextAction label="Back to rotation" onPress={() => openDrill({ kind: 'phase', index: fromPhase })} />}
+          <DrillDetails selection={{ id: station.drillId, name: station.name, where: station.where, notes: station.how, assignment: `Station ${stationIndex + 1} · ${groupLabel(stationGroup(stationIndex))}` }} />
+          {!!plan.groups?.[stationGroup(stationIndex)]?.length && <Text style={c.small}>{plan.groups[stationGroup(stationIndex)].map(formatPlayerName).join(', ')}</Text>}
+          {canSwapStation && <StationPicker plan={plan} index={stationIndex} onPick={id => safely(() => updatePlan(swapStation(plan, stationIndex, id)))} />}
+        </>}
+        {phase && phase.rotation !== undefined && !editingBlock && <>
+          <Text style={ui.body}>Start each group at the station below. Tap a station for the drill steps and equipment.</Text>
+          <Panel>{stations.map((item, index) => <Pressable key={index} accessibilityRole="button" style={p.rotationRow}
+            onPress={() => openDrill({ kind: 'station', index, fromPhase: phaseIndex })}>
+            <View style={c.grow}><Text style={c.small}>{groupLabel(stationGroup(index))} · Station {index + 1}</Text><Text style={ui.rowTitle}>{item.name}</Text></View>
+            <Icon name="arrow" size={16} />
+          </Pressable>)}</Panel>
+        </>}
+        {phase && phase.rotation === undefined && !editingBlock && <DrillDetails selection={{ id: phase.drillId, kind: phase.kind, name: phase.title, where: phase.where, notes: phase.detail }} />}
+        {phase && !draft.selected && !phase.locked && (editingBlock ? <>
+          {phase.kind === 'sequential' && <Choice label="Drill" value={phase.drillId ?? ''} options={availableDrills({...plan.settings,coaches:1}).map(item => ({value:item.id,label:item.name}))} onChange={id=>safely(()=>updatePlan(swapPhaseDrill(plan,phaseIndex,id)))} />}
+          <Field label="Block title" value={phase.title} onChange={title => change({ preview: { ...plan, phases: plan.phases.map((item,i) => i === phaseIndex ? { ...item, title } : item) } })} />
+          <Choice label="Block duration" value={String(phase.duration)} options={numericOptions(Array.from({length:28},(_,i)=>i+3), ' min')} onChange={value => safely(() => updatePlan(changeDuration(plan,phaseIndex,Number(value))))} />
+          <Field label="Instructions" value={phase.detail} onChange={detail => change({ preview: { ...plan, phases: plan.phases.map((item,i) => i === phaseIndex ? { ...item, detail } : item) } })} multiline />
+          <Button onPress={() => setEditingBlock(false)}>Done</Button>
+        </> : <View style={p.actions}>
+          <TextAction label="Edit block" onPress={() => setEditingBlock(true)} />
+          <TextAction label="Move up" disabled={phaseIndex === 0 || plan.phases[phaseIndex - 1]?.locked} onPress={() => { updatePlan(movePhase(plan,phaseIndex,-1)); setDrillTarget({kind:'phase',index:phaseIndex-1}); }} />
+          <TextAction label="Move down" disabled={phaseIndex === plan.phases.length - 1 || plan.phases[phaseIndex + 1]?.locked} onPress={() => { updatePlan(movePhase(plan,phaseIndex,1)); setDrillTarget({kind:'phase',index:phaseIndex+1}); }} />
+        </View>)}
+      </Sheet>
+
       <Sheet title="Edit drill timer" maxWidth={400} open={!!timerEdit} onClose={() => setTimerEdit(null)}>
         {timerEdit && <>
-          <Text style={ui.heading}>{plan.phases[selectedPhase].title}</Text>
+          <Text style={ui.heading}>{activePhase.title}</Text>
           <TimerDurationPicker minutes={timerEdit.minutes} seconds={timerEdit.seconds}
             onMinutesChange={minutes => setTimerEdit(current => current && { minutes, seconds: minutes === 180 ? 0 : current.seconds })}
             onSecondsChange={seconds => setTimerEdit(current => current && { ...current, seconds: current.minutes === 180 ? 0 : seconds })} />
           {!validTimerEdit && <Text style={c.small}>Choose at least one second.</Text>}
-          <Button disabled={!validTimerEdit} onPress={applyTimerEdit}>APPLY TIME</Button>
+          <Button disabled={!validTimerEdit} onPress={applyTimerEdit}>Apply time</Button>
         </>}
       </Sheet>
-      <Sheet title="Edit block" open={edit !== null} onClose={() => setEdit(null)}>{edit !== null && <>{plan.phases[edit].kind==='sequential'&&<Choice label="Drill" value={plan.phases[edit].drillId??''} options={availableDrills({...plan.settings,coaches:1}).map(drill=>({value:drill.id,label:drill.name}))} onChange={id=>safely(()=>updatePlan(swapPhaseDrill(plan,edit,id)))}/>}<Field label="Block title" value={plan.phases[edit].title} onChange={title => change({ preview: { ...plan, phases: plan.phases.map((p,i) => i === edit ? { ...p, title } : p) } })} /><Choice label="Block duration" value={String(plan.phases[edit].duration)} options={Array.from({length:28},(_,i)=>({value:String(i+3),label:`${i+3} minutes`}))} onChange={value=>safely(()=>updatePlan(changeDuration(plan,edit,Number(value))))}/><Field label="Instructions" value={plan.phases[edit].detail} onChange={detail => change({ preview: { ...plan, phases: plan.phases.map((p,i) => i === edit ? { ...p, detail } : p) } })} multiline /><Button onPress={() => setEdit(null)}>DONE</Button></>}</Sheet>
-      <Sheet title="Delete practice?" open={deleteOpen} onClose={() => setDeleteOpen(false)}><Text style={ui.body}>Remove {plan.name} from your team’s saved sessions?</Text><Button disabled={!writable} onPress={() => { void commit(b => ({ ...b, practicePlans: (b.practicePlans ?? []).filter(p => p.id !== plan.id), activePracticeId: '' })).then(ok => { if (ok) { change({ selected: undefined, preview: undefined, deadline: null, seconds: 0 }); setDeleteOpen(false); } else setMessage('Practice was not deleted. Check the message above.'); }); }}>DELETE PRACTICE</Button><Button secondary onPress={()=>setDeleteOpen(false)}>CANCEL</Button></Sheet>
     </>}
-  </>;
+  </View>;
+}
+
+function DrillRow({ label, title, summary, current, locked, lockDisabled, onOpen, onLock }: {
+  label: string; title: string; summary?: string; current?: boolean; locked: boolean; lockDisabled: boolean; onOpen: () => void; onLock: () => void;
+}) {
+  return <View style={[p.drillRow, current && p.currentDrill]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${title}, ${label}`} accessibilityHint="Opens drill instructions"
+      accessibilityState={{ selected: current }} onPress={onOpen} style={p.drillMain}>
+      <View style={p.drillText}>
+        <Text style={c.small}>{label}</Text><Text style={ui.rowTitle}>{title}</Text>
+        {!!summary && <Text numberOfLines={2} style={c.small}>{summary}</Text>}
+      </View>
+      <Icon name="arrow" size={14} />
+    </Pressable>
+    <DrillLock title={title} locked={locked} disabled={lockDisabled} onPress={onLock} />
+  </View>;
+}
+
+function TextAction({ label, onPress, disabled, light, danger }: { label: string; onPress: () => void; disabled?: boolean; light?: boolean; danger?: boolean }) {
+  return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={[p.textAction, disabled && ui.dim]}>
+    <Text style={[p.linkText, light && p.lightLink, danger && c.danger]}>{label}</Text>
+  </Pressable>;
+}
+
+function IconAction({ icon, label, onPress, disabled, light }: { icon: 'back' | 'arrow' | 'more'; label: string; onPress: () => void; disabled?: boolean; light?: boolean }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+    style={[p.iconButton, light && p.timerIcon, disabled && ui.dim]}>
+    <Icon name={icon} size={19} color={light ? palette.white : palette.ink} />
+  </Pressable>;
 }
 
 function DrillLock({ title, locked, disabled, onPress }: { title: string; locked: boolean; disabled: boolean; onPress: () => void }) {
@@ -265,13 +498,43 @@ function DrillLock({ title, locked, disabled, onPress }: { title: string; locked
 function Button({children,onPress,secondary=false,disabled=false,onDark=false}:{children:ReactNode;onPress:()=>void;secondary?:boolean;disabled?:boolean;onDark?:boolean}) {
  return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[p.action,secondary&&p.secondary,onDark&&p.onDark,disabled&&ui.dim]}><Text style={[p.actionText,secondary&&p.secondaryText]}>{children}</Text></Pressable>;
 }
-const p=StyleSheet.create({
-  drillHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  lockButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: palette.line },
-  lockSelected: { borderColor: palette.accent, backgroundColor: palette.panel },
-
- setupCard:{backgroundColor:'#E6EEF3',padding:16,borderRadius:12,borderWidth:1,borderColor:'#CDDCE6',borderTopWidth:3,borderTopColor:palette.accent,gap:16,boxShadow:'0px 3px 10px rgba(0,35,55,0.05)'},
- tabs:{width:'100%',flexDirection:'row',gap:8},tab:{flex:1,minWidth:0,minHeight:52,borderWidth:1,borderColor:palette.line,borderRadius:8,backgroundColor:palette.panel,alignItems:'center',justifyContent:'center',padding:10},tabActive:{backgroundColor:palette.navy,borderColor:palette.navy},tabText:{fontSize:11,fontWeight:'800',color:palette.ink,textAlign:'center',letterSpacing:0.5},tabTextActive:{color:palette.white},
- action:{width:'100%',minHeight:52,paddingVertical:12,paddingHorizontal:10,borderRadius:8,alignItems:'center',justifyContent:'center',backgroundColor:palette.navy,borderWidth:1,borderColor:palette.navy},onDark:{backgroundColor:palette.accent,borderColor:palette.accent},secondary:{backgroundColor:palette.panel,borderColor:palette.line},actionText:{fontSize:15,fontWeight:'800',letterSpacing:0.4,color:palette.white,textAlign:'center'},secondaryText:{color:palette.ink},timerActions:{flexDirection:'row',gap:8,alignItems:'stretch'},draftNote:{color:palette.muted,fontSize:11,lineHeight:16,textAlign:'center',marginTop:-8},editLink:{alignSelf:'flex-start',minHeight:44,justifyContent:'center',paddingRight:14},editText:{color:palette.accent,fontSize:11,fontWeight:'800',letterSpacing:0.4}
+const p = StyleSheet.create({
+  workspace: { gap: 14, minWidth: 0 },
+  navigation: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  tabs: { flex: 1, flexDirection: 'row', padding: 3, gap: 2, backgroundColor: palette.raised, borderRadius: 10 },
+  tab: { flex: 1, minHeight: 43, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, borderRadius: 7 },
+  tabActive: { backgroundColor: palette.navy },
+  tabText: { color: palette.ink, fontSize: 14, fontWeight: '700' },
+  tabTextActive: { color: palette.white },
+  libraryButton: { flexDirection: 'row', gap: 7, minHeight: 44, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.panel, borderWidth: 1, borderColor: palette.line, borderRadius: 9 },
+  panel: { borderRadius: 12, overflow: 'hidden' },
+  card: { padding: 14, gap: 12 },
+  sectionTitle: { color: palette.ink, fontSize: 19, lineHeight: 25, fontWeight: '800' },
+  optionRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderTopColor: palette.line, paddingVertical: 6 },
+  setupField: { flex: 1, minWidth: 0 },
+  setupOptions: { gap: 12 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
+  textAction: { minHeight: 44, paddingHorizontal: 8, justifyContent: 'center', alignSelf: 'flex-start' },
+  linkText: { color: palette.ink, fontSize: 13, fontWeight: '800' },
+  lightLink: { color: '#E0EDFA' },
+  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 9, borderWidth: 1, borderColor: palette.line },
+  timerIcon: { height: 46, borderColor: '#52728C' },
+  timer: { backgroundColor: palette.navy, borderRadius: 12, padding: 15, gap: 4 },
+  timerTitle: { color: palette.white, fontSize: 19, lineHeight: 25, fontWeight: '800' },
+  timerLabel: { color: '#C7D9EA', fontSize: 12, lineHeight: 17 },
+  time: { color: '#FF986B', fontSize: 55, fontVariant: ['tabular-nums'], lineHeight: 64, paddingBottom: 4, textAlign: 'center' },
+  timerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  drills: { gap: 8 },
+  drillRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.line },
+  currentDrill: { backgroundColor: palette.badgeSurface },
+  drillMain: { flex: 1, minWidth: 0, minHeight: 58, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  drillText: { flex: 1, minWidth: 0, gap: 4 },
+  rotationRow: { flexDirection: 'row', alignItems: 'center', padding: 12, minHeight: 52, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.line },
+  lockButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 9 },
+  lockSelected: { backgroundColor: palette.raised },
+  action: { width: '100%', minHeight: 46, paddingVertical: 10, paddingHorizontal: 10, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.navy, borderWidth: 1, borderColor: palette.navy },
+  onDark: { backgroundColor: palette.accent, borderColor: palette.accent },
+  secondary: { backgroundColor: palette.panel, borderColor: palette.line },
+  actionText: { fontSize: 14, fontWeight: '800', color: palette.white, textAlign: 'center' },
+  secondaryText: { color: palette.ink },
 });
-

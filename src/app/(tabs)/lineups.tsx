@@ -57,6 +57,7 @@ function Defense({ board, game, update }: GameProps) {
   const [inning, setInning] = useState(String((game.defenseTrackingInning ?? 0) + 1));
   const [confirm, setConfirm] = useState(false);
   const [savingAssignment, setSavingAssignment] = useState(false);
+  const [assignmentError, setAssignmentError] = useState('');
   const [problem, setProblem] = useState('');
   const eligiblePlayers = position ? playersForPosition(board.players, position) : [];
   const assignedElsewhere = new Set(Object.entries(game.positions)
@@ -70,7 +71,7 @@ function Defense({ board, game, update }: GameProps) {
   const bench = board.players.filter(p => !Object.values(game.positions).includes(p.id));
   const {width,height}=useWindowDimensions();const landscape=width>=900&&height>=600&&width>height;
   const rosterHeight=landscape?Math.min(360,Math.max(288,(Math.floor((height-350)*0.55/72)+1)*72)):300;
-  const field=<DefensiveDiamond board={board} positions={game.positions} disabled={!writable} onPosition={setPosition} />;
+  const field=<DefensiveDiamond board={board} positions={game.positions} disabled={!writable} onPosition={next => { setAssignmentError(''); setPosition(next); }} />;
   const saveControls=<View style={c.row}><View style={c.grow}><Choice label="Save defense to slot" value={slot} options={board.defensiveLineups.slice(0,limit).map(l => ({ value: l.id, label: l.name }))} onChange={setSlot} disabled={!writable} /></View><Button secondary style={{minHeight:76}} disabled={!writable} onPress={() => { void commit(b => ({ ...b, defensiveLineups: b.defensiveLineups.map(l => l.id === slot ? { ...l, positions: { ...game.positions } } : l) })); }}>SAVE</Button></View>;
   const outingControls=<PlanGate plan="pro" title="Defensive innings tracking"><Section title="Confirm this outing"><Text style={ui.body}>Select the inning, then confirm the field assignments.</Text><Field label="Inning" value={inning} onChange={setInning} numeric /><Button disabled={!writable || !Number.isInteger(inningNumber) || inningNumber < 1 || inningNumber > 30 || !Object.values(game.positions).some(Boolean)} onPress={() => setConfirm(true)}>CONFIRM THIS OUTING</Button></Section></PlanGate>;
   const benchList=<Section title={`Bench · ${bench.length}`}><Panel><ScrollRoster maxHeight={rosterHeight} height={rosterHeight}>{bench.length ? bench.map(p => <View key={p.id} style={[c.item,c.row,landscape&&{height:72,padding:12,gap:8}]}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[c.number,landscape&&{width:34,fontSize:21}]}>{p.number || '—'}</Text>{landscape?<View style={{flex:1,minWidth:0,gap:3}}><Text numberOfLines={1} style={ui.rowTitle}>{formatPlayerName(p.name)}</Text>{hasPlan(active,'pro')&&<Text style={c.small}>{fieldInnings(game,p.id)} IP</Text>}</View>:<><Text numberOfLines={1} style={[ui.rowTitle,c.grow]}>{formatPlayerName(p.name)}</Text>{hasPlan(active,'pro')&&<Text style={c.small}>{fieldInnings(game,p.id)} IP</Text>}</>}</View>) : <View style={c.item}><Text style={ui.body}>Everyone is on the field.</Text></View>}</ScrollRoster></Panel></Section>;
@@ -93,18 +94,22 @@ function Defense({ board, game, update }: GameProps) {
     <Choice label="Defensive lineup" value={defensiveMode(game, board.defensiveLineups)} options={[{ value: 'manual', label: 'Custom defense' }, ...board.defensiveLineups.slice(0,limit).map(l => ({ value: l.id, label: `${l.name} · P: ${playerName(board, l.positions.P)}` }))]} disabled={!writable} onChange={id => { const lineup = board.defensiveLineups.find(l => l.id === id); if (lineup) void update(g => applyDefensiveLineup(g, lineup, board.players)); else void update(g => ({ ...g, defensiveLineupId: 'manual' })); }} />
     {landscape?<View key="landscape-defense" style={{flexDirection:'row',alignItems:'stretch',gap:22}}><View style={{flex:0.4,minWidth:0,gap:16}}>{field}<View style={{marginTop:'auto'}}>{saveControls}</View></View><View style={{flex:0.6,minWidth:0,gap:20}}><ResponsiveColumns minimum={210} gap={16}><View style={c.group}>{inningsList}</View><View style={c.group}>{benchList}</View></ResponsiveColumns><View style={{marginTop:'auto'}}>{outingControls}</View></View></View>:<ResponsiveColumns key="portrait-defense" stretch><View style={[c.group,{flexGrow:1,justifyContent:'space-between'}]}>{field}{saveControls}{outingControls}</View><View style={[c.group,{flexGrow:1,justifyContent:'space-between'}]}>{inningsList}{benchList}</View></ResponsiveColumns>}
 
-    <Sheet title={`${position ?? ''} assignment`} open={position !== null} onClose={() => { if (!savingAssignment) setPosition(null); }}>
+    <Sheet title={`${position ?? ''} assignment`} showSaving={false} open={position !== null} onClose={() => { if (!savingAssignment) setPosition(null); }}>
+    <StatusMessage text={assignmentError} error />
     {options.map(option => <Pressable key={option.value} accessibilityRole="button" disabled={!writable || savingAssignment} onPress={() => {
       if (!position || savingAssignment) return;
+      setAssignmentError('');
       setSavingAssignment(true);
       void update(g => {
         if (option.value && Object.entries(g.positions).some(([slot, id]) => slot !== position && id === option.value)) {
           throw new Error('That player is already assigned at another position.');
         }
         return { ...g, positions: assignPosition(g.positions, position, option.value), defensiveLineupId: 'manual' };
-      }).then(ok => { if (ok) setPosition(null); }).finally(() => setSavingAssignment(false));
+      }).then(ok => {
+        if (ok) setPosition(null);
+        else setAssignmentError('Could not save this assignment. Try again.');
+      }).finally(() => setSavingAssignment(false));
     }} style={c.option}><Text style={ui.rowTitle}>{option.label}</Text></Pressable>)}
-    {savingAssignment&&<Text style={c.small}>Saving assignment…</Text>}
     {eligiblePlayers.length === 0 && <><Text style={ui.body}>No players have this position listed yet. Add playable positions in Roster.</Text><Button secondary onPress={() => { setPosition(null); router.push('/roster'); }}>OPEN ROSTER</Button></>}{eligiblePlayers.length > 0 && availablePlayers.length === 0 && <Text style={ui.body}>All eligible players are assigned elsewhere. Unassign a player first to move them here.</Text>}</Sheet>
     <Sheet title={recorded ? `Replace inning ${inning}?` : `Record inning ${inning}?`} open={confirm} onClose={() => setConfirm(false)}><Text style={ui.body}>{recorded ? 'This replaces the previously confirmed assignments for this inning.' : 'This records one field inning for each assigned player. Choosing a lineup alone never adds innings.'}</Text>{POSITIONS.map(pos => <Text key={pos} style={ui.rowTitle}>{pos} · {playerName(board, game.positions[pos])}</Text>)}<Button disabled={!writable} onPress={() => { void update(g => recordFieldInning(g, inningNumber)).then(ok => { if (ok) { setConfirm(false); setInning(String(inningNumber + 1)); } else setProblem('Outing was not saved. Close and check the team message.'); }); }}>{recorded ? 'REPLACE OUTING' : 'RECORD OUTING'}</Button><StatusMessage text={problem} error /></Sheet>
   </>;
