@@ -7,44 +7,61 @@ import WidgetKit
 struct PracticeTimerWidget: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: PracticeActivityAttributes.self) { context in
-      VStack(alignment: .leading, spacing: 10) {
+      VStack(alignment: .leading, spacing: 12) {
         HStack {
-          Text("DUGOUT PILOT").font(.caption2.bold()).tracking(1.2)
-          Spacer()
-          Text("DRILL \(context.state.index + 1) OF \(context.state.count)").font(.caption2.bold())
+          Image("DugoutWordmark")
+            .resizable()
+            .scaledToFit()
+            .frame(width: 126, height: 30)
+            .accessibilityLabel("Dugout Pilot")
+          Spacer(minLength: 8)
+          Text("DRILL \(context.state.index + 1) OF \(context.state.count)")
+            .font(.caption2.weight(.semibold))
+            .tracking(0.7)
+            .foregroundStyle(navy)
         }
-        .foregroundStyle(Color(red: 1, green: 0.66, blue: 0.46))
-        HStack(alignment: .top) {
-          VStack(alignment: .leading, spacing: 4) {
-            Text(context.state.drill).font(.headline).lineLimit(2)
+        HStack(alignment: .center, spacing: 12) {
+          VStack(alignment: .leading, spacing: 3) {
+            Text(context.state.drill)
+              .font(.headline)
+              .lineLimit(2)
             if let next = context.state.nextDrill {
-              Text("Next: \(next)").font(.caption).lineLimit(1).foregroundStyle(.white.opacity(0.75))
+              Text("Next: \(next)")
+                .font(.caption)
+                .foregroundStyle(navy.opacity(0.72))
+                .lineLimit(1)
             }
           }
-          Spacer()
-          countdown(context.state).font(.title2.bold()).frame(minWidth: 64, alignment: .trailing)
+          Spacer(minLength: 0)
+          countdown(context.state)
+            .font(.system(size: 25, weight: .bold, design: .rounded))
+            .foregroundStyle(.white)
+            .frame(minWidth: 75)
+            .padding(.vertical, 6)
+            .background(navy, in: RoundedRectangle(cornerRadius: 10))
         }
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
           if let deadline = context.state.deadline {
             TimelineView(.explicit([.now, deadline])) { timing in
               if timing.date < deadline {
-                action("Pause", icon: "pause.fill", "pause", context)
+                action("Pause", icon: "pause.fill", "pause", context, tint: navy)
               } else {
-                Text("Drill complete").font(.subheadline.bold())
+                Text("Drill complete").font(.subheadline.weight(.semibold))
               }
             }
           } else {
-            action("Start / Resume", icon: "play.fill", "start", context)
+            action("Start / Resume", icon: "play.fill", "start", context, tint: navy)
           }
           if context.state.nextDrill != nil {
-            action("Next drill", icon: "forward.end.fill", "next", context)
+            action("Next drill", icon: "forward.end.fill", "next", context, tint: navy)
           }
-        }.font(.subheadline.bold())
+        }
+        .font(.subheadline.weight(.semibold))
       }
-      .foregroundStyle(.white)
-      .padding(16)
-      .activityBackgroundTint(Color(red: 0.03, green: 0.13, blue: 0.22))
-      .activitySystemActionForegroundColor(.white)
+      .foregroundStyle(navy)
+      .padding(14)
+      .activityBackgroundTint(.white)
+      .activitySystemActionForegroundColor(navy)
     } dynamicIsland: { context in
       DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
@@ -78,12 +95,14 @@ struct PracticeTimerWidget: Widget {
     }
   }
 
-  private func action(_ label: String, icon: String, _ command: String, _ context: ActivityViewContext<PracticeActivityAttributes>) -> some View {
+  private var navy: Color { Color(red: 0.03, green: 0.18, blue: 0.29) }
+
+  private func action(_ label: String, icon: String, _ command: String, _ context: ActivityViewContext<PracticeActivityAttributes>, tint: Color = .white) -> some View {
     Button(intent: PracticeTimerIntent(command, activityID: context.activityID)) {
       Label(label, systemImage: icon)
     }
     .buttonStyle(.bordered)
-    .tint(.white)
+    .tint(tint)
   }
 
   @ViewBuilder

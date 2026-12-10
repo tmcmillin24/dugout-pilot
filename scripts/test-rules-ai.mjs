@@ -22,7 +22,7 @@ function harness(options={}) {
   if(url.endsWith('/auth/v1/user'))return options.authFailure?new Response('{}',{status:401}):ok({id:user});
   if(url.includes('/team_memberships?'))return ok(options.member===false?[]:[{role:'coach'}]);
   if(url.includes('/teams?'))return ok([{activation_status:options.expired?'trial':'active',trial_ends_at:'2000-01-01',test_access:false}]);
-  if(url.includes('/team_boards?'))return ok([{board:{rulesContext:{...context,sport:options.sport??'baseball',age:options.age??'11U',season:options.season??'2026'},eventRules:'Coach note',players:[{name:'SECRET ROSTER'}]}}]);
+  if(url.includes('/team_boards?'))return ok([{board:{rulesContext:{...context,sport:options.sport??'baseball',age:options.age??'11U',season:options.season??'2026'},eventRules:options.notes??'Coach note',players:[{name:'SECRET ROSTER'}]}}]);
   if(url.includes('/rules_source_versions?'))return options.noCache?new Response('{}',{status:404}):ok(versions.has(new URL(url).searchParams.get('url').slice(3))?[versions.get(new URL(url).searchParams.get('url').slice(3))]:[]);
   if(url.endsWith('/rules_source_versions')){if(!options.noCache)versions.set(JSON.parse(init.body).url,JSON.parse(init.body));return ok(null);}
   if(url.includes('/rules_answer_cache?')) {
@@ -106,6 +106,31 @@ assert.equal(noSport.calls.some(c=>c.url.includes('consume_rules')),false);
 assert.equal((await(await noSport.handler(req('What is an infield fly?\nFastpitch'))).json()).kind,'reference');
 assert.deepEqual(generationInput(noSport).rulebooks.map(book=>book.id),['usssa-book-fastpitch-2026']);
 assert.equal(generationInput(noSport).eventNotes,'');
+const drops = 'What drop weights are allowed, -10, -8, or -5?';
+for(const [age,expected] of [['11U',/-10: allowed.*-8: allowed/i],['13U',/-10: not allowed.*-8: allowed/i],['14U',/-5: only when the state and event allow/i]]){
+ const h=harness({age,notes:'',noKey:true});
+ const answer=await (await h.handler(req(drops))).json();
+ assert.equal(answer.kind,'reference');
+ assert.match(answer.answer,expected);
+ assert.equal(answer.answer.slice(answer.citations[0].start,answer.citations[0].end),'[1]');
+ assert.ok(!h.calls.some(call=>call.url.includes('googleapis')));
+}
+for (const [season,maximum] of [['2026',9],['2027',8]]) {
+ const h=harness({age:'13U',season,notes:'',noKey:true});
+ const answer=await (await h.handler(req('What are the pitching limits?'))).json();
+ assert.equal(answer.kind,'reference');
+ assert.match(answer.answer,new RegExp(`daily maximum 7 innings; three-day maximum ${maximum}`));
+ assert.ok(!h.calls.some(call=>call.url.includes('googleapis')));
+}
+const dropNotes=harness({age:'13U'});
+await dropNotes.handler(req(drops));
+assert.match(generationInput(dropNotes).targetedReferences[0].summary,/-8/);
+const topic=harness();
+await topic.handler(req('What pitching rest limits apply tomorrow?'));
+assert.ok(generationInput(topic).targetedReferences.some(ref=>/pitching/i.test(ref.topic)));
+const blockedDrops=harness({notes:'',member:false});
+assert.equal((await blockedDrops.handler(req(drops))).status,403);
+
 const softballQuestion=harness();
 assert.match((await(await softballQuestion.handler(req('Can runners steal in softball?'))).json()).answer,/fastpitch softball, or slowpitch/);
 const seasonCorrection=harness({sport:'slowpitch',season:'2028'});

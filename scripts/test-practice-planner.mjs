@@ -60,3 +60,14 @@ assert.deepEqual({...advanced},{phase:1,deadline:null,seconds:300});
 assert.equal(advanceExpiredPracticeTimer(advanced,phases,5000),null);
 assert.deepEqual({...advanceExpiredPracticeTimer({phase:1,deadline:1000,seconds:300},phases,1000)},{phase:1,deadline:null,seconds:0});
 console.log('PASS: practice expiry advances once, leaves the next timer paused, and finishes the last block.');
+
+const limited = {...defaults, sport:'baseball', age:'4U', players:4, coaches:2, cages:0, turf:'none', machine:false};
+let unscheduled = {...plannerBuild(limited,{seed:1}),id:'unstarted',name:'Preview',date:''};
+for(let attempt=0;attempt<4;attempt++){
+ const revised=rebuildPracticePlan(unscheduled,1796900000000+attempt*71);
+ assert.notDeepEqual(revised.phases.map(phase=>phase.drillId),unscheduled.phases.map(phase=>phase.drillId));
+ assert.equal(revised.phases.at(-1).end,limited.minutes);
+ assert.ok(revised.stations.every(station=>station.slotId==='dry'));
+ unscheduled=revised;
+}
+console.log('PASS repeated regeneration of an unstarted, restricted-space youth practice.');

@@ -41,6 +41,7 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
   const [editingSetup,setEditingSetup]=useState(false);
   const [savingPlan, setSavingPlan] = useState(false);
   const [regenerationStatus, setRegenerationStatus] = useState('');
+  const [regenerationFailed, setRegenerationFailed] = useState(false);
   const [timerEdit, setTimerEdit] = useState<{ minutes: string; seconds: string } | null>(null);
   const [timerStatus, setTimerStatus] = useState('');
   const [alertStatus, setAlertStatus] = useState('');
@@ -157,6 +158,7 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
     const groups = draft.useRoster ? built.sizes.map(size => { const names = attending.slice(cursor, cursor + size).map(p => p.name); cursor += size; return names; }) : undefined;
     setEditingSetup(false);
     setRegenerationStatus('');
+    setRegenerationFailed(false);
     const next = { ...built, id: randomUUID(), name: practiceName('', s.focus), date: draft.date, groups,attendeeIds:draft.useRoster?attending.map(p=>p.id):undefined };
     change({ preview: next, selected: undefined, phase: 0, seconds: next.phases[0].duration * 60, deadline: null }); setMessage('Preview saved on this device. Save to team to share with coaches.');
   }
@@ -167,12 +169,14 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
       const next = rebuildPracticePlan(previous, seed, recent);
       setEdit(null);
       setTimerEdit(null);
-      change({ preview: draft.selected ? {...next, id: randomUUID()} : next, selected: undefined,
+      change({ preview: {...next, id: randomUUID()}, selected: undefined,
         mode: 'builder', settings: next.settings, date: next.date, live: false, deadline: null, phase: 0,
         seconds: next.phases[0].duration * 60 });
-      setRegenerationStatus('');
-      setMessage('New practice ready. Save it to share with your team.');
+      setRegenerationFailed(false);
+      setMessage('');
+      setRegenerationStatus('New plan ready. Review the drills below.');
     } catch (error) {
+      setRegenerationFailed(true);
       setRegenerationStatus(error instanceof Error ? error.message : 'Could not generate another practice.');
     }
   }
@@ -197,8 +201,12 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
     </Section></View><View style={p.setupCard}><Section title="Space & equipment"><EquipmentControls settings={s} onChange={settings=>change({settings})}/></Section></View></ResponsiveColumns><Button onPress={()=>generate(Date.now())}>BUILD PRACTICE</Button><Text style={p.draftNote}>Draft saved on this device as you go.</Text></> : <Panel><View style={ui.inset}><DisplayText style={c.headline}>{focusLabel[plan.settings.focus].toUpperCase()}</DisplayText><Text style={c.small}>{plan.date?displayDate(plan.date):'Date TBD'} · {plan.settings.minutes} min · {plan.settings.players} players · {plan.settings.coaches} coaches</Text><Button secondary onPress={()=>setEditingSetup(true)}>ADJUST SETUP</Button></View></Panel>) : <Section title="Team sessions">{board.practicePlans?.length ? <Choice label="Saved practice" value={draft.selected ?? ''} options={[{ value: '', label: 'Choose a saved practice' }, ...board.practicePlans.map(p => ({ value: p.id, label: `${p.name} · ${p.date ? displayDate(p.date) : 'Date TBD'}` }))]} onChange={select} /> : <EmptyState icon="clock" title="Your first practice starts here" description="Build a session, review the stations, then save it for your coaching staff." action="BUILD A PRACTICE" onPress={()=>change({mode:'builder'})}/>}</Section>}
     {plan && <>
       <Section title={plan.name}><Text style={c.small}>{plan.date ? displayDate(plan.date) : 'Date TBD'} · {plan.settings.minutes} min · {plan.settings.players} players · {plan.settings.environment}</Text>
-        <Button secondary disabled={editingSetup || savingPlan} onPress={()=>regenerate(Date.now())}>GENERATE NEW PRACTICE PLAN</Button>
-        <StatusMessage text={regenerationStatus} error />
+        <Text style={ui.body}>Drills: {Array.from(new Set([
+          ...plan.stations.map(station => station.name),
+          ...plan.phases.filter(phase => phase.kind === 'sequential').map(phase => phase.title),
+        ])).join(' · ')}</Text>
+        {!editingSetup && <Button disabled={savingPlan} onPress={()=>regenerate(Date.now())}>GENERATE NEW PRACTICE PLAN</Button>}
+        <StatusMessage text={regenerationStatus} error={regenerationFailed} />
         {!draft.selected && <Button disabled={!writable || savingPlan} onPress={() => { void savePlan(); }}>SAVE TO TEAM</Button>}
         <View style={c.row}><View style={c.grow}><Button secondary onPress={() => { const text = `${active?.name} · ${plan.name}\n${plan.date ? displayDate(plan.date) : 'Date TBD'}\n\n` + plan.phases.map(p => `${formatClock(plan.settings.start,p.start)} · ${p.duration} min · ${p.title}\n${p.detail}`).join('\n\n') + '\n\nSTATIONS\n' + plan.stations.map((v,i) => `Coach ${i+1}: ${v.name} (${v.where})\n${v.how}`).join('\n\n') + '\n\nGROUPS\n' + plan.sizes.map((size,i) => `Group ${String.fromCharCode(65+i)} (${size}): ${plan.groups?.[i]?.map(formatPlayerName).join(', ') || 'Assign at practice'}`).join('\n') + '\n\nROTATIONS\n' + plan.stations.map((_,round) => `Round ${round+1}: ` + plan.stations.map((_,group) => `${String.fromCharCode(65+group)} → ${plan.stations[(group+round)%plan.stations.length].name}`).join('; ')).join('\n'); void Share.share({ message: text }).catch(() => setMessage('Could not open sharing.')); }}>SHARE PLAN</Button></View>{draft.selected && <View style={c.grow}><Button secondary disabled={!writable} onPress={() => setDeleteOpen(true)}>DELETE</Button></View>}</View>
       </Section>

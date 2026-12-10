@@ -7,11 +7,24 @@ function reserveSlot(slots,slot){if(slot.id==='field-bat'){slots.length=0;return
 function eligible(drill,s){const age=Number(String(s.age??'').replace(/\D/g,''));return drill.sports.includes(s.sport??'baseball')&&(!age?drill.minAge<=6:age>=drill.minAge&&age<=drill.maxAge)&&drill.minPlayers<=s.players;}
 function fits(drill,slot,stock){return (slot.id!=='field-bat'||drill.space!=='lane')&&(!drill.requirements.machine||slot.id.startsWith('cage-'))&&(drill.space==='cage'?slot.kind==='cage':drill.space==='bat'?slot.kind==='cage':true)&&Object.entries(drill.requirements).every(([key,count])=>(stock[key]??0)>=count);}
 export function availableDrills(s,stationIndex=0,stations=[]){const stock=resources(s);const slots=lanes(s);stations.forEach((station,i)=>{if(i===stationIndex)return;const drill=drillLibrary.find(d=>d.id===station.drillId);if(drill)for(const [key,count]of Object.entries(drill.requirements))stock[key]-=count;const index=slots.findIndex(slot=>slot.id===station.slotId);if(index>=0)reserveSlot(slots,slots[index]);});return drillLibrary.filter(drill=>eligible(drill,s)&&!stations.some((station,i)=>i!==stationIndex&&station.drillId===drill.id)&&drill.minPlayers<=Math.max(1,Math.floor(s.players/Math.max(1,stations.length)))&&slots.some(slot=>fits(drill,slot,stock)));}
-function allocate(s,seed,recent=[],locked=[]){const stock=resources(s),slots=lanes(s),rng=random(seed);const primary=s.focus==='defense'?['infield','outfield','team']:s.focus==='running'?['running']:s.focus==='throwing'?['throwing','catching']:['hitting'];const priorities=[...new Set([...primary,...(s.priorities??[])])];const max=Math.min(s.coaches,4,Math.max(1,Math.floor(s.players/2)),Math.max(1,slots.length));const picks=[];for(const station of locked){const drill=drillLibrary.find(d=>d.id===station.drillId),slot=slots.find(l=>l.id===station.slotId);if(!drill||!slot||!eligible(drill,s)||!fits(drill,slot,stock))throw Error('A locked station does not fit these resources.');for(const [key,n]of Object.entries(drill.requirements))stock[key]-=n;reserveSlot(slots,slot);picks.push({...station});}
+const dryActivities = [
+ {name:'Ready position and first step', how:'Give each player a marked or imaginary spot clear of others. On a verbal cue, take one controlled step in the called direction and return to a balanced ready position.'},
+ {name:'Shadow fielding', how:'With hands empty and players spaced apart, mime getting low to field a ground ball, bringing it to the middle and setting the feet. Walk through the movement without a throw.'},
+ {name:'Base running decisions', how:'Walk through what to do on a ground ball or fly ball. Have players point to the next base and explain whether to advance or stay. Keep everyone in their own space.'},
+];
+const drySlot = 'Coach-designated safe space · dry reps only';
+function allocate(s,seed,recent=[],locked=[]){const stock=resources(s),slots=lanes(s),rng=random(seed);const primary=s.focus==='defense'?['infield','outfield','team']:s.focus==='running'?['running']:s.focus==='throwing'?['throwing','catching']:['hitting'];const priorities=[...new Set([...primary,...(s.priorities??[])])];const max=Math.min(s.coaches,4,Math.max(1,Math.floor(s.players/2)),Math.max(1,slots.length));const picks=[];for(const station of locked){if(station.slotId==='dry'&&locked.length===1)return [{...station}];const drill=drillLibrary.find(d=>d.id===station.drillId),slot=slots.find(l=>l.id===station.slotId);if(!drill||!slot||!eligible(drill,s)||!fits(drill,slot,stock))throw Error('A locked station does not fit these resources.');for(const [key,n]of Object.entries(drill.requirements))stock[key]-=n;reserveSlot(slots,slot);picks.push({...station});}
  const ranked=drillLibrary.filter(d=>eligible(d,s)&&d.minPlayers<=Math.max(1,Math.floor(s.players/max))).map(drill=>({drill,score:rng()+ (priorities.includes(drill.category)?3:0)-(recent.includes(drill.id)?5:0)})).sort((a,b)=>b.score-a.score);
  for(const {drill}of ranked){if(picks.length===max)break;if(picks.some(p=>p.drillId===drill.id))continue;const slot=slots.find(slot=>fits(drill,slot,stock));if(!slot)continue;for(const [key,count]of Object.entries(drill.requirements))stock[key]-=count;reserveSlot(slots,slot);picks.push({drillId:drill.id,name:drill.name,how:drill.how+` Coaching cue: ${drill.cue}`,where:slot.label,slotId:slot.id,setup:drill.setup});}
  // A coach-led dry block is possible even when no safe live-ball lane/equipment exists.
- if(!picks.length){const d=ranked.find(({drill})=>drill.space==='lane'&&!Object.keys(drill.requirements).length)?.drill;picks.push({drillId:d.id,name:d.name,how:d.how+` Coaching cue: ${d.cue}`,where:'Coach-designated safe space · dry reps only',slotId:'dry',setup:0});}
+ if (!picks.length) {
+  const drill = ranked.find(({drill}) => drill.space === 'lane' && !Object.keys(drill.requirements).length)?.drill;
+  if (drill) return [{drillId:drill.id, name:drill.name, how:drill.how + ` Coaching cue: ${drill.cue}`, where:drySlot, slotId:'dry', setup:0}];
+  const stations = dryActivities.map((activity, i) => ({...activity, drillId:`dry-fallback-${i + 1}`, where:drySlot, slotId:'dry', setup:0}));
+  const fresh = stations.filter(station => !recent.includes(station.drillId));
+  const options = fresh.length ? fresh : stations;
+  return [options[Math.floor(rng() * options.length)]];
+ }
  return picks;
 }
 export function retime(phases){let offset=0;return phases.map(p=>{const next={...p,start:offset,end:offset+p.duration};offset=next.end;return next;});}
@@ -42,21 +55,31 @@ export function rebuildPracticePlan(plan, seed, recent = []) {
  const hasLocks = plan.stations.some(station => station.locked) || plan.phases.some(phase => phase.locked);
  const signature = value => [...value.stations, ...value.phases].map(block => block.drillId ?? '').join('|');
  const previous = signature(plan);
+ const drillSet = value => [...new Set([...value.stations, ...value.phases].map(block => block.drillId).filter(Boolean))].sort().join('|');
+ const previousSet = drillSet(plan);
+ let alternative;
  for (let attempt = 0; attempt < 12; attempt++) {
   const nextSeed = seed + attempt * 7919;
   const fresh = hasLocks
    ? regeneratePlan(plan, nextSeed, [...recent, ...previousDrills])
    : plannerBuild(plan.settings, {seed: nextSeed, recent: [...recent, ...previousDrills]});
   if (signature(fresh) === previous) continue;
-  if (hasLocks) return fresh;
+  alternative ??= fresh;
+  if (drillSet(fresh) !== previousSet) {
+   alternative = fresh;
+   break;
+  }
+ }
+ if (alternative) {
+  if (hasLocks) return alternative;
   const names = plan.groups?.flat();
   let offset = 0;
-  const groups = names ? fresh.sizes.map(size => {
+  const groups = names ? alternative.sizes.map(size => {
    const group = names.slice(offset, offset + size);
    offset += size;
    return group;
   }) : undefined;
-  return {...plan, ...fresh, groups};
+  return {...plan, ...alternative, groups};
  }
  if (hasLocks) throw Error('No other drills fit with these blocks locked. Unlock a block or adjust the setup.');
  throw Error('There are no different drills for this setup. Adjust the space, equipment, or focus, then try again.');
