@@ -24,6 +24,8 @@ const icons = {
   back: { ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' },
   ball: { ios: 'baseball', android: 'sports_baseball', web: 'sports_baseball' },
   clock: { ios: 'clock', android: 'schedule', web: 'schedule' },
+  lock: { ios: 'lock.fill', android: 'lock', web: 'lock' },
+  unlock: { ios: 'lock.open', android: 'lock_open', web: 'lock_open' },
   shield: { ios: 'checkmark.shield', android: 'verified_user', web: 'verified_user' },
   more: { ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' },
   trash: { ios: 'trash', android: 'delete_outline', web: 'delete_outline' },

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {drillLibrary} from '../src/lib/coaching/drill-library.js';
-import {plannerBuild,resources,availableDrills,swapStation,changeDuration,movePhase,regeneratePlan,rebuildPracticePlan,swapPhaseDrill} from '../src/lib/coaching/practice-planner.js';
+import {plannerBuild,resources,availableDrills,swapStation,changeDuration,movePhase,regeneratePlan,rebuildPracticePlan,practiceDrillNames,swapPhaseDrill} from '../src/lib/coaching/practice-planner.js';
 const defaults={environment:'indoor',focus:'hitting',minutes:90,start:'17:00',players:12,coaches:4,cages:3,turf:'full',machine:true,field:'full',age:'11U',sport:'baseball',equipment:{balls:48,gloves:18,bats:6,cones:16,nets:4,screens:2,tees:3,catcherGear:2}};
 assert.equal(drillLibrary.length,120);assert.equal(new Set(drillLibrary.map(d=>d.id)).size,120);assert.equal(new Set(drillLibrary.map(d=>d.how)).size,120);
 function check(plan){const s=plan.settings,stock=resources(s),usage={};assert.equal(plan.phases.reduce((n,p)=>n+p.duration,0),s.minutes);assert.equal(plan.phases.at(-1).end,s.minutes);assert.ok(plan.phases.every(p=>p.duration>0&&p.end-p.start===p.duration));assert.equal(plan.sizes.reduce((n,x)=>n+x,0),s.players);assert.ok(plan.stations.length<=s.coaches);assert.equal(new Set(plan.stations.map(st=>st.drillId)).size,plan.stations.length);assert.equal(new Set(plan.stations.map(st=>st.slotId)).size,plan.stations.length);if(plan.stations.some(st=>st.slotId==='field-bat'))assert.equal(plan.stations.length,1);
@@ -65,9 +65,29 @@ const limited = {...defaults, sport:'baseball', age:'4U', players:4, coaches:2, 
 let unscheduled = {...plannerBuild(limited,{seed:1}),id:'unstarted',name:'Preview',date:''};
 for(let attempt=0;attempt<4;attempt++){
  const revised=rebuildPracticePlan(unscheduled,1796900000000+attempt*71);
- assert.notDeepEqual(revised.phases.map(phase=>phase.drillId),unscheduled.phases.map(phase=>phase.drillId));
+ const previousNames = practiceDrillNames(unscheduled);
+ assert.ok(practiceDrillNames(revised).some(name => !previousNames.includes(name)),
+  'Regeneration must change the visible drill names, even when every previously eligible drill was used.');
  assert.equal(revised.phases.at(-1).end,limited.minutes);
  assert.ok(revised.stations.every(station=>station.slotId==='dry'));
  unscheduled=revised;
 }
 console.log('PASS repeated regeneration of an unstarted, restricted-space youth practice.');
+
+const unlocked = {...plannerBuild(defaults,{seed:67}),id:'group-practice',name:'Practice',date:''};
+const protectedStation = {...unlocked.stations[2],locked:true};
+const protectedPlan = {...unlocked,stations:unlocked.stations.map((station,index)=>index===2?protectedStation:station)};
+const updatedPlan = rebuildPracticePlan(protectedPlan, 9813);
+check(updatedPlan);
+assert.deepEqual(updatedPlan.stations[2],protectedStation,'A locked drill stays with its original coach and group.');
+assert.ok(practiceDrillNames(updatedPlan).some(name=>!practiceDrillNames(protectedPlan).includes(name)));
+const allLocked = {...unlocked,stations:unlocked.stations.map(station=>({...station,locked:true}))};
+assert.throws(()=>rebuildPracticePlan(allLocked,3),/Unlock a block/);
+console.log('PASS regeneration introduces a visible drill, preserves a locked coach assignment, and reports fully locked plans.');
+
+const firstDrillLocked = {...one,stations:[{...one.stations[0],locked:true}]};
+const laterPhase = firstDrillLocked.phases.findIndex(phase=>phase.kind==='sequential'&&phase.sequence===1);
+const editedLater = swapPhaseDrill(firstDrillLocked,laterPhase,alt.id);
+assert.deepEqual(editedLater.stations,firstDrillLocked.stations);
+assert.equal(editedLater.phases[laterPhase].drillId,alt.id);
+assert.throws(()=>swapPhaseDrill(firstDrillLocked,idx,alt.id),/Unlock the drill/);

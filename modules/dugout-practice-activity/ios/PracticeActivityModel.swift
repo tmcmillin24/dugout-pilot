@@ -97,17 +97,25 @@ public actor PracticeActivityStore {
     guard let activity = Activity<PracticeActivityAttributes>.activities.first(where: { $0.id == activityID }),
       var next = state, next.sessionID == activity.attributes.sessionID else { return }
     let now = Date().timeIntervalSince1970 * 1000
-    switch action {
+    let command = action == "toggle"
+      ? ((next.deadline ?? 0) > now ? "pause" : "start")
+      : action
+    switch command {
     case "pause":
       guard let deadline = next.deadline, deadline > now else { return }
       next.seconds = max(1, Int(ceil((deadline - now) / 1000)))
       next.deadline = nil
     case "start":
-      guard next.deadline == nil, next.seconds > 0 else { return }
+      guard (next.deadline ?? 0) <= now else { return }
+      if next.deadline != nil || next.seconds == 0 {
+        next.seconds = next.drills[next.phase].seconds
+      }
+      guard next.seconds > 0 else { return }
       next.deadline = now + Double(next.seconds) * 1000
-    case "next":
-      guard next.drills.indices.contains(next.phase + 1) else { return }
-      next.phase += 1
+    case "previous", "next":
+      let target = next.phase + (command == "previous" ? -1 : 1)
+      guard next.drills.indices.contains(target) else { return }
+      next.phase = target
       next.seconds = next.drills[next.phase].seconds
       next.deadline = nil
     default:

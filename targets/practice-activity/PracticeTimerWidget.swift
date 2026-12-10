@@ -20,43 +20,19 @@ struct PracticeTimerWidget: Widget {
             .tracking(0.7)
             .foregroundStyle(navy)
         }
-        HStack(alignment: .center, spacing: 12) {
-          VStack(alignment: .leading, spacing: 3) {
-            Text(context.state.drill)
-              .font(.headline)
-              .lineLimit(2)
-            if let next = context.state.nextDrill {
-              Text("Next: \(next)")
-                .font(.caption)
-                .foregroundStyle(navy.opacity(0.72))
-                .lineLimit(1)
-            }
-          }
-          Spacer(minLength: 0)
+        Text(context.state.drill)
+          .font(.headline)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 12) {
           countdown(context.state)
-            .font(.system(size: 25, weight: .bold, design: .rounded))
+            .font(.system(size: 24, weight: .bold, design: .rounded))
             .foregroundStyle(.white)
-            .frame(minWidth: 75)
-            .padding(.vertical, 6)
-            .background(navy, in: RoundedRectangle(cornerRadius: 10))
+            .frame(width: 94, height: 44, alignment: .center)
+            .background(navy, in: RoundedRectangle(cornerRadius: 11))
+          Spacer(minLength: 0)
+          controls(context, tint: navy)
         }
-        HStack(spacing: 8) {
-          if let deadline = context.state.deadline {
-            TimelineView(.explicit([.now, deadline])) { timing in
-              if timing.date < deadline {
-                action("Pause", icon: "pause.fill", "pause", context, tint: navy)
-              } else {
-                Text("Drill complete").font(.subheadline.weight(.semibold))
-              }
-            }
-          } else {
-            action("Start / Resume", icon: "play.fill", "start", context, tint: navy)
-          }
-          if context.state.nextDrill != nil {
-            action("Next drill", icon: "forward.end.fill", "next", context, tint: navy)
-          }
-        }
-        .font(.subheadline.weight(.semibold))
       }
       .foregroundStyle(navy)
       .padding(14)
@@ -73,16 +49,7 @@ struct PracticeTimerWidget: Widget {
         DynamicIslandExpandedRegion(.bottom) {
           VStack(alignment: .leading, spacing: 6) {
             Text(context.state.drill).lineLimit(1)
-            HStack {
-              if context.state.deadline == nil {
-                action("Start / Resume", icon: "play.fill", "start", context)
-              } else {
-                action("Pause", icon: "pause.fill", "pause", context)
-              }
-              if context.state.nextDrill != nil {
-                action("Next drill", icon: "forward.end.fill", "next", context)
-              }
-            }.font(.caption.bold())
+            controls(context, tint: .white)
           }
         }
       } compactLeading: {
@@ -97,21 +64,50 @@ struct PracticeTimerWidget: Widget {
 
   private var navy: Color { Color(red: 0.03, green: 0.18, blue: 0.29) }
 
-  private func action(_ label: String, icon: String, _ command: String, _ context: ActivityViewContext<PracticeActivityAttributes>, tint: Color = .white) -> some View {
-    Button(intent: PracticeTimerIntent(command, activityID: context.activityID)) {
-      Label(label, systemImage: icon)
+  private func controls(_ context: ActivityViewContext<PracticeActivityAttributes>, tint: Color) -> some View {
+    HStack(spacing: 8) {
+      action("Previous drill", icon: "backward.end.fill", command: "previous", context: context, tint: tint, disabled: context.state.index == 0)
+      let now = Date.now
+      let transitions = [now] + (context.state.deadline.map { $0 > now ? [$0] : [] } ?? [])
+      TimelineView(.explicit(transitions)) { timing in
+        let running = context.state.deadline.map { $0 > timing.date } ?? false
+        action(running ? "Pause timer" : context.state.deadline == nil ? "Start or resume timer" : "Restart timer",
+               icon: running ? "pause.fill" : "play.fill", command: "toggle", context: context, tint: tint)
+      }
+      .frame(width: 44, height: 44)
+      action("Next drill", icon: "forward.end.fill", command: "next", context: context, tint: tint,
+             disabled: context.state.index + 1 >= context.state.count)
     }
-    .buttonStyle(.bordered)
-    .tint(tint)
   }
 
-  @ViewBuilder
-  private func countdown(_ state: PracticeActivityAttributes.ContentState) -> some View {
-    if let end = state.deadline, end > .now {
-      Text(timerInterval: Date.now...end, countsDown: true, showsHours: false).monospacedDigit()
-    } else {
-      Text(String(format: "%d:%02d", state.deadline == nil ? state.seconds / 60 : 0,
-                  state.deadline == nil ? state.seconds % 60 : 0)).monospacedDigit()
+  private func action(_ label: String, icon: String, command: String, context: ActivityViewContext<PracticeActivityAttributes>,
+                      tint: Color, disabled: Bool = false) -> some View {
+    Button(intent: PracticeTimerIntent(command, activityID: context.activityID)) {
+      Image(systemName: icon)
+        .font(.system(size: 16, weight: .semibold))
+        .frame(width: 44, height: 44)
+        .foregroundStyle(tint)
+        .background(tint.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+        .contentShape(Rectangle())
     }
+    .buttonStyle(.plain)
+    .accessibilityLabel(label)
+    .disabled(disabled)
+    .opacity(disabled ? 0.3 : 1)
+  }
+
+  private func countdown(_ state: PracticeActivityAttributes.ContentState) -> some View {
+    let now = Date.now
+    return Group {
+      if let end = state.deadline, end > now {
+        Text(timerInterval: now...end, countsDown: true, showsHours: false)
+      } else {
+        let remaining = state.deadline == nil ? state.seconds : 0
+        Text(String(format: "%d:%02d", remaining / 60, remaining % 60))
+      }
+    }
+    .lineLimit(1)
+    .monospacedDigit()
+    .multilineTextAlignment(.center)
   }
 }

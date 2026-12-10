@@ -13,3 +13,5 @@ export function regeneratePlan(plan:PracticePlan,seed:number,recent?:string[]):P
 export function swapPhaseDrill(plan:PracticePlan,index:number,drillId:string):PracticePlan;
 
 export function rebuildPracticePlan(plan:PracticePlan,seed:number,recent?:string[]):PracticePlan;
+
+export function practiceDrillNames(plan:Pick<PracticePlan,'stations'|'phases'>):string[];
