@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Sheet, c } from './coaching-ui';
 import { Icon, palette, ui } from './app-ui';
-import { drillGuide, drillInstructions, type DrillGuide } from '@/lib/coaching/drill-guide';
+import { drillGuide, practiceDrillSteps, type DrillGuide } from '@/lib/coaching/drill-guide';
 
 export type GuideSelection = {
   id?: string;
@@ -53,9 +53,7 @@ export function DrillGuideSheet({ selection, onClose, onSelect }: {
 
 export function DrillDetails({ selection, children }: { selection: GuideSelection; children?: ReactNode }) {
   const guide = drillGuide(selection.id, selection.name, selection.kind);
-  const steps = guide?.steps ?? drillInstructions(selection.notes);
-  const sessionNotes = guide && selection.notes && !selection.notes.startsWith(guide.steps.join(' '))
-    ? selection.notes : undefined;
+  const steps = practiceDrillSteps(selection.id, selection.name, selection.kind, selection.notes);
   return <>
     {(selection.assignment || selection.where) && <Text style={c.small}>{[selection.assignment, selection.where].filter(Boolean).join(' · ')}</Text>}
     <GuideSection title="Run the drill">
@@ -65,7 +63,6 @@ export function DrillDetails({ selection, children }: { selection: GuideSelectio
       </View>) : <Text style={ui.body}>No instructions were saved for this activity.</Text>}
     </GuideSection>
     {guide && <GuideNotes guide={guide} />}
-    {sessionNotes && <GuideSection title="Plan notes"><Text style={ui.body}>{sessionNotes}</Text></GuideSection>}
     {children}
   </>;
 }
@@ -74,12 +71,14 @@ function GuideNotes({ guide }: { guide: DrillGuide }) {
   const [expanded, setExpanded] = useState(false);
   return <>
     <GuideSection title="Equipment"><Text style={ui.body}>{guide.equipment.join(' · ')}</Text></GuideSection>
-    <GuideSection title="Example rep"><Text style={ui.body}>{guide.example}</Text></GuideSection>
-    <GuideSection title="Coaching cue"><Text style={ui.body}>{guide.cue}</Text></GuideSection>
     <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(value => !value)} style={styles.result}>
-      <Text style={[ui.rowTitle, c.grow]}>Space and safety</Text><Icon name={expanded ? 'close' : 'plus'} size={16} />
+      <Text style={[ui.rowTitle, c.grow]}>Example and coach notes</Text><Icon name={expanded ? 'close' : 'plus'} size={16} />
     </Pressable>
-    {expanded && <View style={c.stack}><Text style={ui.body}>{guide.setup}</Text><Text style={ui.body}>{guide.safety}</Text></View>}
+    {expanded && <View style={c.stack}>
+      <GuideSection title="Example rep"><Text style={ui.body}>{guide.example}</Text></GuideSection>
+      <GuideSection title="Coaching cue"><Text style={ui.body}>{guide.cue}</Text></GuideSection>
+      <GuideSection title="Space and safety"><Text style={ui.body}>{guide.setup}</Text><Text style={ui.body}>{guide.safety}</Text></GuideSection>
+    </View>}
   </>;
 }
 

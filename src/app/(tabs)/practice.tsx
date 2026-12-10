@@ -5,7 +5,7 @@ import { EmptyState } from '@/components/empty-state';
 import { PlanGate } from '@/components/plan-access';
 import { StatsPracticeFocus } from '@/components/stats-practice-focus';
 import { ResponsiveColumns } from '@/components/responsive-columns';
-import { drillGuideChoices, drillInstructions } from '@/lib/coaching/drill-guide';
+import { drillGuideChoices, practiceBlockTitle, practiceDrillSteps } from '@/lib/coaching/drill-guide';
 import { DrillDetails, DrillGuideSheet, type GuideSelection } from '@/components/drill-guide';
 import { TimerDurationPicker } from '@/components/timer-duration-picker';
 import { TimeField } from '@/components/time-field';
@@ -71,7 +71,7 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
       syncPracticeActivity({
         sessionID: `${storageKey}:${nextId}`, notificationID: `${storageKey}:timer`,
         phase: next.phase, deadline: next.deadline, seconds: next.seconds, updatedAt: next.liveUpdatedAt,
-        drills: plan.phases.map(phase => ({ title: phase.title, seconds: phase.duration * 60 })),
+        drills: plan.phases.map(phase => ({ title: practiceBlockTitle(phase.title), seconds: phase.duration * 60 })),
       });
     }
     latest.current = next;
@@ -84,8 +84,8 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
     // The device notification is already due. Advancing the UI must leave it scheduled.
     if (!expired && !fromLiveActivity && previous.deadline !== next.deadline && supportsPracticeAlerts()) {
       const alertId = `${storageKey}:timer`;
-      const phaseTitle = plan?.phases[next.phase]?.title;
-      void updatePracticeAlert(alertId, next.deadline, phaseTitle, plan?.phases[next.phase + 1]?.title).then(scheduled => {
+      const phaseTitle = practiceBlockTitle(plan?.phases[next.phase]?.title);
+      void updatePracticeAlert(alertId, next.deadline, phaseTitle, practiceBlockTitle(plan?.phases[next.phase + 1]?.title)).then(scheduled => {
         if (next.deadline && !scheduled && next.deadline > Date.now() && latest.current.deadline === next.deadline) {
           setAlertStatus('Timer running. Enable notifications in device settings for the finish alert.');
         }
@@ -105,7 +105,10 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
       const state = previous.live ? await readPracticeActivity(`${storageKey}:${planId}`) : null;
       if (!current) return;
       if (state && latest.current === previous && state.updatedAt > (previous.liveUpdatedAt ?? 0)) {
-        change({ phase: state.phase, seconds: state.seconds, deadline: state.deadline ?? null, liveUpdatedAt: state.updatedAt }, false, true);
+        change({ phase: state.phase, seconds: state.seconds, deadline: state.deadline ?? null,
+          live: state.seconds > 0, liveUpdatedAt: state.updatedAt }, false, true);
+        if (state.seconds === 0) setTimerStatus('Practice complete.');
+        else if (state.phase > previous.phase && !state.deadline) setTimerStatus('Next drill ready. Tap Start when you’re ready.');
       }
       readInProgress.current = false;
       tick();
@@ -116,15 +119,19 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') void resume(); });
     return () => { current = false; readInProgress.current = false; clearInterval(timer); subscription.remove(); };
   }, [change, draft.deadline, draft.live, planId, ready, storageKey]);
-  useEffect(() => {
-    if (!ready || !plan || readInProgress.current || AppState.currentState !== 'active' || latest.current.deadline !== draft.deadline) return;
-    const next = advanceExpiredPracticeTimer(latest.current, plan.phases, now);
-    if (!next) return;
-    // Persist the deadline transition once even when the app resumes after it expired.
+  const finishExpiredBlock = useCallback((timestamp: number) => {
+    if (!plan) return false;
+    const next = advanceExpiredPracticeTimer(latest.current, plan.phases, timestamp);
+    if (!next) return false;
     change(next, true);
     setTimerEdit(null);
-    setTimerStatus(next.seconds > 0 ? 'Next block ready. Tap Start when you’re ready.' : 'Practice complete.');
-  }, [change, draft.deadline, now, plan, ready]);
+    setTimerStatus(next.seconds > 0 ? 'Next drill ready. Tap Start when you’re ready.' : 'Practice complete.');
+    return true;
+  }, [change, plan]);
+  useEffect(() => {
+    if (!ready || readInProgress.current || AppState.currentState !== 'active' || latest.current.deadline !== draft.deadline) return;
+    finishExpiredBlock(now);
+  }, [draft.deadline, finishExpiredBlock, now, ready]);
   if (!ready || !board) return <Text style={ui.body}>Restoring practice…</Text>;
   const s = draft.settings;
   function setting<K extends keyof PracticeSettings>(key: K, value: PracticeSettings[K]) { const next={...s,[key]:value};change({settings:{...next,priorities:additionalPriorities(next)}}); }
@@ -168,7 +175,7 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
     setRegenerationStatus('');
     setRegenerationFailed(false);
     const next = { ...built, id: randomUUID(), name: practiceName('', s.focus), date: draft.date, groups,attendeeIds:draft.useRoster?attending.map(p=>p.id):undefined };
-    change({ preview: next, selected: undefined, phase: 0, seconds: next.phases[0].duration * 60, deadline: null }); setMessage('Preview saved on this device. Save to team to share with coaches.');
+    change({ preview: next, selected: undefined, phase: 0, seconds: next.phases[0].duration * 60, deadline: null }); setMessage('');
   }
   function regenerate(seed: number) {
     const previous = plan;
@@ -242,7 +249,8 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
     const phase = plan?.phases[current.phase];
     if (!phase) return;
     setNow(timestamp);
-    if (current.deadline && current.deadline > timestamp) {
+    if (finishExpiredBlock(timestamp)) return;
+    if (current.deadline) {
       change({ seconds: Math.ceil((current.deadline - timestamp) / 1000), deadline: null });
       return;
     }
@@ -251,7 +259,7 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
   }
   function sharePlan() {
     if (!plan) return;
-    const timeline = plan.phases.map(phase => `${formatClock(plan.settings.start, phase.start)} · ${phase.duration} min · ${phase.title}\n${phase.detail}`).join('\n\n');
+    const timeline = plan.phases.map(phase => `${formatClock(plan.settings.start, phase.start)} · ${phase.duration} min · ${practiceBlockTitle(phase.title)}\n${phase.detail}`).join('\n\n');
     const stations = plan.stations.map((station,index) => `Coach ${index + 1}: ${station.name} (${station.where})\n${station.how}`).join('\n\n');
     const groups = plan.sizes.map((size,index) => `Group ${String.fromCharCode(65 + index)} (${size}): ${plan.groups?.[index]?.map(formatPlayerName).join(', ') || 'Assign at practice'}`).join('\n');
     const rotations = plan.stations.map((_,round) => `Round ${round + 1}: ${plan.stations.map((__,group) => `${String.fromCharCode(65 + group)} → ${plan.stations[(group + round) % plan.stations.length].name}`).join('; ')}`).join('\n');
@@ -279,7 +287,7 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
   const stationGroup = (index: number) => (index - (rotation ?? 0) + stations.length) % stations.length;
   function phaseSummary(item: NonNullable<typeof activePhase>) {
     if (item.rotation !== undefined) return (item.stations ?? plan?.stations ?? []).map(drill => drill.name).join(' · ');
-    return drillInstructions(item.detail)[0];
+    return practiceDrillSteps(item.drillId, item.title, item.kind, item.detail)[0];
   }
   return <View style={p.workspace}>
     <View style={p.navigation}>
@@ -352,9 +360,15 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
             </View>
             <IconAction icon="more" label="Practice options" onPress={() => { setDeleteOpen(false); setPlanOptions(true); }} />
           </View>
-          <View style={p.actions}>
-            <TextAction label="Generate new plan" disabled={savingPlan} onPress={() => regenerate(Date.now())} />
-            {!draft.selected && <TextAction label="Save to team" disabled={!writable || savingPlan} onPress={() => { void savePlan(); }} />}
+          <View style={p.planActions}>
+            <View style={p.planAction}>
+              <Button secondary disabled={savingPlan} onPress={() => regenerate(Date.now())}>Generate new plan</Button>
+            </View>
+            {!draft.selected && <View style={p.planAction}>
+              <Button disabled={!writable || savingPlan} onPress={() => { void savePlan(); }}>
+                {savingPlan ? 'Saving…' : 'Save to team'}
+              </Button>
+            </View>}
           </View>
           <StatusMessage text={regenerationStatus} error={regenerationFailed} />
         </View>
@@ -366,7 +380,7 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
             <Text style={[p.timerLabel, c.grow]}>Block {selectedPhase + 1} of {plan.phases.length}</Text>
             <TextAction label="Edit time" light onPress={openTimerEdit} />
           </View>
-          <Text style={p.timerTitle}>{activePhase.title}</Text>
+          <Text style={p.timerTitle}>{practiceBlockTitle(activePhase.title)}</Text>
           <DisplayText style={p.time}>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</DisplayText>
           <View style={p.timerActions}>
             <IconAction icon="back" label="Previous drill" light disabled={selectedPhase === 0} onPress={() => selectPhase(selectedPhase - 1)} />
@@ -384,10 +398,10 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
           <Panel style={p.panel}>
             {hasStations && drillList === 'stations' ? plan.stations.map((item, index) =>
               <DrillRow key={`${plan.id}:station:${index}`} label={`Coach ${index + 1} · ${plan.sizes[index]} players`} title={item.name}
-                summary={drillInstructions(item.how)[0]} locked={!!item.locked} lockDisabled={!canLock}
+                summary={practiceDrillSteps(item.drillId, item.name, undefined, item.how)[0]} locked={!!item.locked} lockDisabled={!canLock}
                 onOpen={() => openDrill({ kind: 'station', index })} onLock={() => toggleDrillLock('stations', index)} />) :
               plan.phases.map((item, index) =>
-                <DrillRow key={`${plan.id}:phase:${index}`} label={`${formatClock(plan.settings.start, item.start)} · ${item.duration} min`} title={item.title}
+                <DrillRow key={`${plan.id}:phase:${index}`} label={`${formatClock(plan.settings.start, item.start)} · ${item.duration} min`} title={practiceBlockTitle(item.title)}
                   current={index === selectedPhase} summary={phaseSummary(item)} locked={!!item.locked} lockDisabled={!canLock}
                   onOpen={() => openDrill({ kind: 'phase', index })} onLock={() => toggleDrillLock('phases', index)} />)}
           </Panel>
@@ -411,7 +425,7 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
         }}>Confirm delete</Button></>}
       </Sheet>
 
-      <Sheet title={station?.name ?? phase?.title ?? 'Drill'} open={!!drillTarget} onClose={() => setDrillTarget(null)}>
+      <Sheet title={station?.name ?? practiceBlockTitle(phase?.title) ?? 'Drill'} open={!!drillTarget} onClose={() => setDrillTarget(null)}>
         {station && <>
           {fromPhase !== undefined && <TextAction label="Back to rotation" onPress={() => openDrill({ kind: 'phase', index: fromPhase })} />}
           <DrillDetails selection={{ id: station.drillId, name: station.name, where: station.where, notes: station.how, assignment: `Station ${stationIndex + 1} · ${groupLabel(stationGroup(stationIndex))}` }} />
@@ -419,7 +433,7 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
           {canSwapStation && <StationPicker plan={plan} index={stationIndex} onPick={id => safely(() => updatePlan(swapStation(plan, stationIndex, id)))} />}
         </>}
         {phase && phase.rotation !== undefined && !editingBlock && <>
-          <Text style={ui.body}>Start each group at the station below. Tap a station for the drill steps and equipment.</Text>
+          <Text style={ui.body}>Send each group to its assigned station. Tap a station for drill steps.</Text>
           <Panel>{stations.map((item, index) => <Pressable key={index} accessibilityRole="button" style={p.rotationRow}
             onPress={() => openDrill({ kind: 'station', index, fromPhase: phaseIndex })}>
             <View style={c.grow}><Text style={c.small}>{groupLabel(stationGroup(index))} · Station {index + 1}</Text><Text style={ui.rowTitle}>{item.name}</Text></View>
@@ -442,7 +456,7 @@ function PracticeWorkspace({ storageKey }: { storageKey: string }) {
 
       <Sheet title="Edit drill timer" maxWidth={400} open={!!timerEdit} onClose={() => setTimerEdit(null)}>
         {timerEdit && <>
-          <Text style={ui.heading}>{activePhase.title}</Text>
+          <Text style={ui.heading}>{practiceBlockTitle(activePhase.title)}</Text>
           <TimerDurationPicker minutes={timerEdit.minutes} seconds={timerEdit.seconds}
             onMinutesChange={minutes => setTimerEdit(current => current && { minutes, seconds: minutes === 180 ? 0 : current.seconds })}
             onSecondsChange={seconds => setTimerEdit(current => current && { ...current, seconds: current.minutes === 180 ? 0 : seconds })} />
@@ -513,6 +527,8 @@ const p = StyleSheet.create({
   optionRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderTopColor: palette.line, paddingVertical: 6 },
   setupField: { flex: 1, minWidth: 0 },
   setupOptions: { gap: 12 },
+  planActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  planAction: { flexGrow: 1, flexBasis: 124, maxWidth: 210 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
   textAction: { minHeight: 44, paddingHorizontal: 8, justifyContent: 'center', alignSelf: 'flex-start' },
   linkText: { color: palette.ink, fontSize: 13, fontWeight: '800' },

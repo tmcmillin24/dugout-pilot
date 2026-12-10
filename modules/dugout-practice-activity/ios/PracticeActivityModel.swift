@@ -8,6 +8,7 @@ public struct PracticeActivityAttributes: ActivityAttributes {
   public struct ContentState: Codable, Hashable {
     public let drill: String
     public let nextDrill: String?
+    public let nextSeconds: Int?
     public let index: Int
     public let count: Int
     public let deadline: Date?
@@ -29,12 +30,49 @@ public struct PracticeActivityState: Codable, Sendable {
   public var seconds: Int
   public var updatedAt: Double
 
+  mutating func applyTimerAction(_ action: String, now: Double) -> Bool {
+    if let end = deadline, end <= now {
+      // Resolve the expired drill before handling controls from its lock-screen card.
+      let target = phase + 1
+      if drills.indices.contains(target) {
+        phase = target
+        seconds = drills[target].seconds
+      } else {
+        seconds = 0
+      }
+      deadline = action == "start-next" && seconds > 0 ? now + Double(seconds) * 1000 : nil
+      return true
+    }
+
+    let command = action == "toggle" ? (deadline == nil ? "start" : "pause") : action
+    switch command {
+    case "pause":
+      guard let end = deadline else { return false }
+      seconds = max(1, Int(ceil((end - now) / 1000)))
+      deadline = nil
+    case "start":
+      guard deadline == nil, seconds > 0 else { return false }
+      deadline = now + Double(seconds) * 1000
+    case "previous", "next":
+      let target = phase + (command == "previous" ? -1 : 1)
+      guard drills.indices.contains(target) else { return false }
+      phase = target
+      seconds = drills[target].seconds
+      deadline = nil
+    default:
+      return false
+    }
+    return true
+  }
+
+
   var content: ActivityContent<PracticeActivityAttributes.ContentState> {
     let end = deadline.map { Date(timeIntervalSince1970: $0 / 1000) }
+    let nextDrill = drills.indices.contains(phase + 1) ? drills[phase + 1] : nil
     return ActivityContent(state: .init(
-      drill: drills[phase].title, nextDrill: drills.indices.contains(phase + 1) ? drills[phase + 1].title : nil,
+      drill: drills[phase].title, nextDrill: nextDrill?.title, nextSeconds: nextDrill?.seconds,
       index: phase, count: drills.count, deadline: end, seconds: seconds
-    ), staleDate: nil)
+    ), staleDate: end)
   }
 }
 
@@ -97,30 +135,7 @@ public actor PracticeActivityStore {
     guard let activity = Activity<PracticeActivityAttributes>.activities.first(where: { $0.id == activityID }),
       var next = state, next.sessionID == activity.attributes.sessionID else { return }
     let now = Date().timeIntervalSince1970 * 1000
-    let command = action == "toggle"
-      ? ((next.deadline ?? 0) > now ? "pause" : "start")
-      : action
-    switch command {
-    case "pause":
-      guard let deadline = next.deadline, deadline > now else { return }
-      next.seconds = max(1, Int(ceil((deadline - now) / 1000)))
-      next.deadline = nil
-    case "start":
-      guard (next.deadline ?? 0) <= now else { return }
-      if next.deadline != nil || next.seconds == 0 {
-        next.seconds = next.drills[next.phase].seconds
-      }
-      guard next.seconds > 0 else { return }
-      next.deadline = now + Double(next.seconds) * 1000
-    case "previous", "next":
-      let target = next.phase + (command == "previous" ? -1 : 1)
-      guard next.drills.indices.contains(target) else { return }
-      next.phase = target
-      next.seconds = next.drills[next.phase].seconds
-      next.deadline = nil
-    default:
-      return
-    }
+    guard next.applyTimerAction(action, now: now) else { return }
     next.updatedAt = max(now, next.updatedAt + 1)
     state = next
     let center = UNUserNotificationCenter.current()
