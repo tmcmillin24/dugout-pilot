@@ -1,6 +1,6 @@
 import AppIntents
 #if canImport(DugoutPracticeActivity)
-import DugoutPracticeActivity
+internal import DugoutPracticeActivity
 #endif
 
 @available(iOS 17.0, *)
