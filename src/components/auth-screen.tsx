@@ -15,10 +15,12 @@ export default function AuthScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPasswords, setShowPasswords] = useState(false);
   const confirmationRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const validEmailCode = /^(?:[0-9]{6}|[0-9]{8})$/.test(code);
   const signupBlocked = mode === 'signup' && (!confirmPassword || password !== confirmPassword);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [failed, setFailed] = useState(false);
+  const submitDisabled = busy || signupBlocked || (mode === 'verify' && !validEmailCode);
   function changeMode(next: typeof mode) {
     setMode(next);
     setPassword('');
@@ -48,7 +50,7 @@ export default function AuthScreen() {
     void run(async () => {
       const address = email.trim();
       if (mode === 'verify') {
-        if (!/^\d{6}$/.test(code)) throw new Error('Enter the six-digit code from your email.');
+        if (!validEmailCode) throw new Error('Enter the full verification code from your email.');
         const { data, error } = await supabase.auth.verifyOtp({ email: address, token: code, type: 'email' });
         if (error) throw error;
         if (!data.session) {
@@ -93,12 +95,12 @@ export default function AuthScreen() {
             <BrandWordmark style={styles.logo} tagline />
             <Text style={styles.heading}>{mode === 'verify' ? 'Verify your email' : mode === 'signin' ? 'Welcome back' : 'Create your account'}</Text>
             {mode === 'verify' ? <>
-              <Text style={styles.message}>Enter the six-digit code sent to {email.trim()}.</Text>
+              <Text style={styles.message}>Enter the verification code sent to {email.trim()}.</Text>
               <Text style={styles.label}>Verification code</Text>
               <TextInput accessibilityLabel="Verification code" style={styles.input} value={code}
-                onChangeText={text => setCode(text.replace(/\D/g, '').slice(0, 6))}
+                onChangeText={text => setCode(text.replace(/\D/g, ''))}
                 keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="one-time-code"
-                editable={!busy} maxLength={6} onSubmitEditing={submit} />
+                editable={!busy} onSubmitEditing={submit} />
             </> : <>
             <Text style={styles.label}>Email</Text>
             <TextInput accessibilityLabel="Email" style={styles.input} value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="email" editable={!busy} placeholder="coach@example.com" placeholderTextColor="#657C8E" />
@@ -113,7 +115,7 @@ export default function AuthScreen() {
             </>}
             </>}
             {!!message && <Text accessibilityLiveRegion="polite" style={[styles.message, failed && styles.error]}>{message}</Text>}
-            <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || signupBlocked || (mode === 'verify' && code.length !== 6) }} disabled={busy || signupBlocked || (mode === 'verify' && code.length !== 6)} onPress={submit} style={[styles.button, (busy || signupBlocked || (mode === 'verify' && code.length !== 6)) && styles.disabled]}>
+            <Pressable accessibilityRole="button" accessibilityState={{ disabled: submitDisabled }} disabled={submitDisabled} onPress={submit} style={[styles.button, submitDisabled && styles.disabled]}>
               {busy && !resending ? <ActivityIndicator color={palette.ink} /> : <Text style={styles.buttonText}>{mode === 'verify' ? 'Verify email' : mode === 'signin' ? 'Sign in' : 'Create account'}</Text>}
             </Pressable>
             {mode === 'verify' && <Pressable accessibilityRole="button" disabled={busy} onPress={resendCode} style={styles.switch}>
