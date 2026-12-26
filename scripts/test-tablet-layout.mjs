@@ -28,12 +28,12 @@ vm.runInNewContext(ts.transpileModule(screenSource,{compilerOptions:{module:ts.M
   exports:screens,
   require:name=>{
     if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};
-    if(name==='react')return {useState:value=>value===null?[openMenuPath,next=>{openMenuPath=next;}]:[value,()=>{}]};
+    if(name==='react')return {useEffect(){},useState:value=>value===null?[openMenuPath,next=>{openMenuPath=next;}]:[value,()=>{}]};
     if(name==='react-native')return {
       Platform:{get OS(){return platform;}},
       useWindowDimensions:()=>({width:screenWidth}),
       ScrollView:'ScrollView',View:'View',Pressable:'Pressable',
-      StyleSheet:{create:value=>value},
+      StyleSheet:{create:value=>value,flatten:styles=>Object.assign({},...styles)},
     };
     if(name==='expo-router')return {usePathname:()=>'/lineups',Link:'Link'};
     if(name==='react-native-safe-area-context')return {useSafeAreaInsets:()=>({top:24,bottom:0})};
@@ -69,7 +69,12 @@ for(const [system,width,hasDesktopNav,cap,gutter] of [
     const expanded=screens.Screen({title:'Layout test',children:'Content'});
     const expandedNav=findScreenNode(expanded,node=>node.type?.name==='WebNavigation');
     assert.ok(expandedNav);
-    const lineupLink=expandedNav.type(expandedNav.props).props.children.find(link=>link.props.href==='/lineups');
+    const dropdown=findScreenNode(expanded,node=>Array.isArray(node.props?.style)&&node.props.style[0]===screens.ui.webMenuPosition);
+    assert.equal(dropdown.props.style[0].position,'absolute');
+    const item=expandedNav.type(expandedNav.props).props.children.find(link=>link.props.destination.path==='/lineups');
+    const lineupLink=item.type(item.props);
+    assert.equal(lineupLink.props.href,'/lineups');
+    assert.equal(lineupLink.props.children.props.style.minHeight,screens.ui.webMenuLink.minHeight);
     lineupLink.props.children.props.onPress();
     assert.equal(openMenuPath,null);
   }
@@ -82,7 +87,13 @@ for(const [system,width,hasDesktopNav,cap,gutter] of [
   if(desktopNav){
     const links=desktopNav.type(desktopNav.props).props.children;
     assert.equal(links.length,5);
-    assert.equal(links.find(link=>link.props.href==='/lineups').props.children.props.accessibilityState.selected,true);
+    const item=links.find(link=>link.props.destination.path==='/lineups');
+    const lineupLink=item.type(item.props);
+    assert.equal(lineupLink.props.children.props.accessibilityState.selected,true);
+    assert.equal(lineupLink.props.children.props.style.minHeight,screens.ui.desktopLink.minHeight);
+    const wordmark=findScreenNode(toolbar,node=>node.props?.style===screens.ui.desktopBrand);
+    assert.ok(wordmark.props.style.width>0,'The desktop toolbar gives the entire logo a stable width.');
+    assert.equal(wordmark.props.style.flexShrink,0);
   }
 }
 console.log('PASS web navigation shows inline links at iPad Pro width and an expandable menu below it; native navigation retained.');

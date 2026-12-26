@@ -40,5 +40,11 @@ for(const [containerWidth,sideBySide,expectedField] of [[1512,true,550],[900,tru
  assert.equal(!!layout.props.style[1],sideBySide);
  assert.equal(layout.props.children[0].props.style[1].width,expectedField);
  assert.ok(expectedField<=containerWidth);
+ if(sideBySide){
+  assert.equal(layout.props.style[1].alignItems,'stretch');
+  for(const column of layout.props.children){
+   assert.equal(column.props.children.at(-1).props.style.marginTop,'auto');
+  }
+ }
 }
 console.log('PASS web Defense reflows based on its measured panel width, even in a wide browser.');

@@ -80,8 +80,8 @@ function Defense({ board, game, update }: GameProps) {
     : landscape ? Math.min(360, Math.max(288, (Math.floor((height - 350) * 0.55/72) + 1) * 72)) : 300;
   const fixedRosterHeight = isWeb ? undefined : rosterHeight;
   const field=<DefensiveDiamond board={board} positions={game.positions} disabled={!writable} onPosition={next => { setAssignmentError(''); setPosition(next); }} />;
-  const saveControls=<View style={c.row}><View style={c.grow}><Choice label="Save defense to slot" value={slot} options={board.defensiveLineups.slice(0,limit).map(l => ({ value: l.id, label: l.name }))} onChange={setSlot} disabled={!writable} /></View><Button secondary style={{minHeight:76}} disabled={!writable} onPress={() => { void commit(b => ({ ...b, defensiveLineups: b.defensiveLineups.map(l => l.id === slot ? { ...l, positions: { ...game.positions } } : l) })); }}>SAVE</Button></View>;
-  const outingControls=<PlanGate plan="pro" title="Defensive innings tracking"><Section title="Confirm this outing"><Text style={ui.body}>Select the inning, then confirm the field assignments.</Text><Field label="Inning" value={inning} onChange={setInning} numeric /><Button disabled={!writable || !Number.isInteger(inningNumber) || inningNumber < 1 || inningNumber > 30 || !Object.values(game.positions).some(Boolean)} onPress={() => setConfirm(true)}>CONFIRM THIS OUTING</Button></Section></PlanGate>;
+  const saveControls=<View style={isWeb?l.webSaveRow:c.row}><View style={c.grow}><Choice label="Save defense to slot" value={slot} options={board.defensiveLineups.slice(0,limit).map(l => ({ value: l.id, label: l.name }))} onChange={setSlot} disabled={!writable} /></View><Button secondary style={{minHeight:isWeb?48:76}} disabled={!writable} onPress={() => { void commit(b => ({ ...b, defensiveLineups: b.defensiveLineups.map(l => l.id === slot ? { ...l, positions: { ...game.positions } } : l) })); }}>SAVE</Button></View>;
+  const outingControls=<PlanGate plan="pro" title="Defensive innings tracking"><Section title="Confirm this outing"><Text style={ui.body}>Select the inning, then confirm the field assignments.</Text><Field label="Inning" value={inning} onChange={setInning} numeric /><Button style={isWeb?l.webOutingButton:undefined} disabled={!writable || !Number.isInteger(inningNumber) || inningNumber < 1 || inningNumber > 30 || !Object.values(game.positions).some(Boolean)} onPress={() => setConfirm(true)}>CONFIRM THIS OUTING</Button></Section></PlanGate>;
   const benchList=<Section title={`Bench · ${bench.length}`}><Panel><ScrollRoster maxHeight={rosterHeight} height={fixedRosterHeight}>{bench.length ? bench.map(p => <View key={p.id} style={[c.item,c.row,landscape&&{height:72,padding:12,gap:8},isWeb&&l.webRosterRow]}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[c.number,landscape&&{width:34,fontSize:21},isWeb&&l.webJersey]}>{p.number || '—'}</Text>{landscape?<View style={{flex:1,minWidth:0,gap:3}}><Text numberOfLines={1} style={ui.rowTitle}>{formatPlayerName(p.name)}</Text>{hasPlan(active,'pro')&&<Text style={c.small}>{fieldInnings(game,p.id)} IP</Text>}</View>:<><Text numberOfLines={1} style={[ui.rowTitle,c.grow]}>{formatPlayerName(p.name)}</Text>{hasPlan(active,'pro')&&<Text style={c.small}>{fieldInnings(game,p.id)} IP</Text>}</>}</View>) : <View style={c.item}><Text style={ui.body}>Everyone is on the field.</Text></View>}</ScrollRoster></Panel></Section>;
   const inningsList=<PlanGate plan="pro" title="Field innings and playing time"><Section title={`Field innings · ${board.players.length}`}><Panel><ScrollRoster maxHeight={rosterHeight} height={fixedRosterHeight}>{board.players.map(p => {
     const totals=fieldPlayingTime(board,p.id);
@@ -103,11 +103,12 @@ function Defense({ board, game, update }: GameProps) {
     {isWeb ? <View key="web-defense" style={[l.webDefense, webLayout.sideBySide && l.webDefenseWide]}
       onLayout={event => { const measured = event.nativeEvent.layout.width; if (measured > 0) setDefenseWidth(measured); }}>
       <View style={[l.webField, { width: webLayout.fieldWidth }]}>
-        <Section title="Defensive field">{field}{saveControls}</Section>
+        <Section title="Defensive field">{field}</Section>
+        <View style={webLayout.sideBySide && l.webDefenseFooter}>{saveControls}</View>
       </View>
       <View style={[l.webRosters, webLayout.sideBySide && l.webRostersWide]}>
         <ResponsiveColumns minimum={280} gap={16}>{inningsList}{benchList}</ResponsiveColumns>
-        {outingControls}
+        <View style={webLayout.sideBySide && l.webDefenseFooter}>{outingControls}</View>
       </View>
     </View> : landscape ? <View key="landscape-defense" style={{flexDirection:'row',alignItems:'stretch',gap:22}}>
       <View style={{flex:0.4,minWidth:0,gap:16}}>{field}<View style={{marginTop:'auto'}}>{saveControls}</View></View>
@@ -158,8 +159,11 @@ function LineupSectionHeader({title,caption}:{title:string;caption:string}) {
 }
 const l=StyleSheet.create({
   webDefense: { width: '100%', alignItems: 'center', gap: 22 },
-  webDefenseWide: { flexDirection: 'row', alignItems: 'flex-start' },
-  webField: { maxWidth: '100%', minWidth: 0 },
+  webDefenseWide: { flexDirection: 'row', alignItems: 'stretch' },
+  webField: { maxWidth: '100%', minWidth: 0, gap: 20 },
+  webDefenseFooter: { marginTop: 'auto' },
+  webSaveRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
+  webOutingButton: { minHeight: 48 },
   webRosters: { width: '100%', minWidth: 0, gap: 20 },
   webRostersWide: { width: undefined, flex: 1 },
   webRosterRow: { padding: 12, gap: 10, minHeight: 56 },
