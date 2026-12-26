@@ -3,7 +3,7 @@ export function validCoachCode(code: unknown): code is string {
 }
 
 export function coachInviteLink(code: string): string {
-  return `https://dugoutpilot.us/team-join#invite=${encodeURIComponent(code.trim())}`;
+  return `https://dugout-pilot.expo.app/team-join#invite=${encodeURIComponent(code.trim())}`;
 }
 
 export function coachCodeFromFragment(fragment: string): string {
