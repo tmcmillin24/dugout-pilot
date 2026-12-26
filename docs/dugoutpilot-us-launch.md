@@ -39,7 +39,7 @@ Open the production URL after deployment. The link [Director Organizations](http
 npx eas-cli@latest build --platform ios --profile preview
 ```
 
-- From Home, add a dated game. Enter notes, save, switch games and return. Check the notes on a second device with access when available.
+- From Home, add a dated game. Open Lineups and select **… → Game notes** on the game card. Enter notes, save, switch games and return. Check the notes on a second device with access when available.
 - For a coach who already has a confirmed account, use the email on that account. Use **Create invite link**, then **Copy invite link** or **Share invite link** to send it. The coach signs in and either opens the invitation link or pastes it under **Teams → Join Team**, then taps **Accept invitation**. Each link is tied to the invited email, expires in seven days, and can grant access once. Revoking the link removes it from Recent invitations.
 - From a team-owner account, create an invitation for a fresh address. Open the share link in a private browser, create the invited account, verify its email using the code and accept the invitation. Test an invalid email code, resend, and an invitation opened under a different address.
 - On the test account, go to **Account → Account security → Set up authenticator**. Add the time-based setup key to an authenticator app, verify it, and sign out. Sign back in, try an incorrect code, then enter the current code. Repeat in a private browser to validate the hosted flow.
