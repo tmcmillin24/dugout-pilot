@@ -97,7 +97,7 @@ export function Screen({ title, subtitle, children, back = false, onRefresh, tra
             <Icon name="account" color={palette.ink} size={roomyActions ? 40 : 25} />
           </Pressable>}
           {showMenuButton && <Pressable accessibilityRole="button" accessibilityLabel={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            accessibilityState={{ expanded: menuOpen }} onPress={() => setOpenMenuPath(menuOpen ? null : pathname)} style={[ui.headerButton, ui.webMenuToggle, menuOpen && ui.webLinkSelected]}>
+            accessibilityState={{ expanded: menuOpen }} onPress={() => setOpenMenuPath(menuOpen ? null : pathname)} style={[ui.headerButton, ui.webMenuToggle, menuOpen && ui.webMenuLinkSelected]}>
             <Icon name={menuOpen ? 'close' : 'menu'} color={palette.ink} size={24} />
           </Pressable>}
         </View>
@@ -126,14 +126,14 @@ const bottomDestinations = [
 
 function WebNavigation({ pathname, compact = false, onSelect }: { pathname: string; compact?: boolean; onSelect?: () => void }) {
   const dropdown = !!onSelect;
-  return <View accessibilityRole="navigation" accessibilityLabel="Main navigation" style={dropdown ? ui.webMenu : ui.desktopNav}>
+  return <View accessibilityRole="navigation" accessibilityLabel="Main navigation" style={dropdown ? ui.webMenu : [ui.desktopNav, compact && ui.desktopNavCompact]}>
     {bottomDestinations.map(destination => <WebNavigationLink key={destination.path} destination={destination}
-      selected={pathname === destination.path} dropdown={dropdown} compact={compact} onSelect={onSelect} />)}
+      selected={pathname === destination.path} dropdown={dropdown} onSelect={onSelect} />)}
   </View>;
 }
 
-function WebNavigationLink({ destination, selected, dropdown, compact, onSelect }: {
-  destination: typeof bottomDestinations[number]; selected: boolean; dropdown: boolean; compact: boolean; onSelect?: () => void;
+function WebNavigationLink({ destination, selected, dropdown, onSelect }: {
+  destination: typeof bottomDestinations[number]; selected: boolean; dropdown: boolean; onSelect?: () => void;
 }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -143,13 +143,13 @@ function WebNavigationLink({ destination, selected, dropdown, compact, onSelect 
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       style={StyleSheet.flatten([
         dropdown ? ui.webMenuLink : ui.desktopLink,
-        selected && ui.webLinkSelected,
-        hovered && !selected && ui.webLinkHovered,
+        selected && (dropdown ? ui.webMenuLinkSelected : ui.desktopLinkSelected),
+        hovered && !selected && (dropdown ? ui.webMenuLinkHovered : ui.desktopLinkHovered),
         focused && ui.webLinkFocused,
       ])}>
-      {!compact && <Icon name={destination.icon} color={selected ? palette.ink : palette.muted} size={dropdown ? 19 : 16} />}
-      <Text style={[ui.webLinkLabel, dropdown && ui.webMenuLinkLabel, selected && ui.webLinkLabelSelected]}>{destination.title}</Text>
-      {dropdown && (selected ? <Icon name="check" color={palette.ink} size={17} /> : <Icon name="arrow" size={15} />)}
+      {dropdown && <Icon name={destination.icon} color={selected ? ui.webLinkLabelSelected.color : palette.navy} size={17} />}
+      <Text style={[ui.webLinkLabel, dropdown && ui.webMenuLinkLabel, (selected || hovered) && ui.webLinkLabelSelected]}>{destination.title}</Text>
+      {dropdown && selected && <Icon name="check" color={ui.webLinkLabelSelected.color} size={16} />}
     </Pressable>
   </Link>;
 }
@@ -227,18 +227,21 @@ export const ui = StyleSheet.create({
   webToolbar: { borderBottomWidth: 0, height: 76, gap: 8 },
   webMenuToggle: { marginLeft: 4, backgroundColor: palette.canvas, borderRadius: 10, borderWidth: 1, borderColor: palette.line },
   webMenuBackdrop: { position: 'absolute', top: 76, right: 0, bottom: 0, left: 0, zIndex: 10, backgroundColor: '#00142635' },
-  webMenuPosition: { position: 'absolute', top: 67, width: 268, maxWidth: '90%' },
-  webMenu: { backgroundColor: palette.panel, padding: 7, gap: 3, borderWidth: 1, borderColor: palette.line, borderRadius: 14, boxShadow: '0 14px 36px rgba(8,46,75,0.22)' },
-  webMenuLink: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: 'transparent' },
+  webMenuPosition: { position: 'absolute', top: 67, width: 212, maxWidth: '90%' },
+  webMenu: { backgroundColor: palette.panel, padding: 5, gap: 1, borderWidth: 1, borderColor: palette.line, borderRadius: 12, boxShadow: '0 12px 30px rgba(8,46,75,0.19)' },
+  webMenuLink: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10, borderRadius: 6, borderBottomWidth: 2, borderBottomColor: 'transparent' },
   desktopBrand: { width: 170, flexShrink: 0, justifyContent: 'center' },
-  desktopNav: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  desktopLink: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 9, borderRadius: 8, borderWidth: 1, borderColor: palette.line, backgroundColor: palette.panel },
-  webLinkSelected: { backgroundColor: palette.badgeSurface, borderColor: '#F4BA9B' },
-  webLinkHovered: { backgroundColor: palette.canvas },
-  webLinkFocused: { borderColor: palette.navy },
-  webLinkLabel: { color: palette.muted, fontSize: 14, fontWeight: '700' },
-  webMenuLinkLabel: { flex: 1, fontSize: 15 },
-  webLinkLabelSelected: { color: palette.ink },
+  desktopNav: { flexDirection: 'row', alignItems: 'center', gap: 24, marginLeft: 32 },
+  desktopNavCompact: { gap: 12, marginLeft: 14 },
+  desktopLink: { minHeight: 44, paddingHorizontal: 4, justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent' },
+  desktopLinkSelected: { borderBottomColor: palette.accent },
+  desktopLinkHovered: { borderBottomColor: '#F4BA9B' },
+  webMenuLinkSelected: { backgroundColor: palette.badgeSurface },
+  webMenuLinkHovered: { backgroundColor: palette.canvas },
+  webLinkFocused: { borderBottomColor: palette.navy },
+  webLinkLabel: { color: palette.navy, fontSize: 14, fontWeight: '700' },
+  webMenuLinkLabel: { flex: 1 },
+  webLinkLabelSelected: { color: '#A84216' },
   masthead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 24 }, trailing: { marginLeft: 'auto' }, diamond: { width: 11, height: 11, borderColor: palette.accent, borderWidth: 2, transform: [{ rotate: '45deg' }], borderRadius: 2 },
   wordmark: { color: palette.ink, fontWeight: '900', fontSize: 13, letterSpacing: 1.3 }, wordmarkAccent: { color: palette.accent },
   eyebrow: { color: palette.muted, fontSize: 11, letterSpacing: 2.4, fontWeight: '800' }, intro: { gap: 6 }, title: { color: palette.ink, fontSize: 34, fontWeight: '800', letterSpacing: 0.2 }, subtitle: { color: palette.muted, fontSize: 15, lineHeight: 23, maxWidth: 480 },
