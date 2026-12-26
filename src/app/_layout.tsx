@@ -7,7 +7,7 @@ import { SportsTypeProvider } from '@/components/sports-type';
 import { Stack, ThemeProvider, DefaultTheme } from 'expo-router';
 import { useEffect, useState } from 'react';
 import * as SplashScreen from 'expo-splash-screen';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 import { AppStatusBar } from '@/components/app-status-bar';
 import { RulesAssistantProvider } from '@/providers/rules-assistant-provider';
 import { RulesChat } from '@/components/rules-chat';
@@ -19,12 +19,12 @@ import { BrandLoading } from '@/components/brand-loading';
 import AuthScreen from '@/components/auth-screen';
 import { AuthProvider, useAuth } from '@/providers/auth-provider';
 
-void SplashScreen.preventAutoHideAsync().catch(() => {});
+if (Platform.OS !== 'web') void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function AuthGate() {
   const { session, loading, error, retry } = useAuth();
   useEffect(() => {
-    if (!loading) void SplashScreen.hideAsync().catch(() => {});
+    if (Platform.OS !== 'web' && !loading) void SplashScreen.hideAsync().catch(() => {});
   }, [loading]);
   const accessToken = session?.access_token;
   const userId = session?.user.id;
@@ -91,7 +91,7 @@ function AuthGate() {
     <Stack.Screen name="rules" />
     <Stack.Screen name="team-settings" />
     <Stack.Screen name="team-coaches" />
-    <Stack.Screen name="team-invite" options={{ presentation: 'modal' }} />
+    <Stack.Screen name="team-invite" />
   </Stack><RulesChat /></RulesAssistantProvider></CoachingProvider></TeamProvider>;
 }
 

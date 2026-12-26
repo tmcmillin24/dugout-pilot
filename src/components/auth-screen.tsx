@@ -3,9 +3,12 @@ import { Icon, palette } from './app-ui';
 import { useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { coachCodeFromFragment } from '@/lib/coach-invite-link';
 import { supabase } from '@/lib/supabase';
 
 export default function AuthScreen() {
+  const openingInvite = Platform.OS === 'web' && typeof window !== 'undefined'
+    && window.location.pathname === '/team-join' && Boolean(coachCodeFromFragment(window.location.hash));
   const [mode, setMode] = useState<'signin' | 'signup' | 'verify'>('signin');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -94,6 +97,7 @@ export default function AuthScreen() {
           <View style={styles.card}>
             <BrandWordmark style={styles.logo} tagline />
             <Text style={styles.heading}>{mode === 'verify' ? 'Verify your email' : mode === 'signin' ? 'Welcome back' : 'Create your account'}</Text>
+            {openingInvite && mode !== 'verify' && <Text style={styles.message}>Use the email your team owner invited. Create an account if you’re new to Dugout Pilot.</Text>}
             {mode === 'verify' ? <>
               <Text style={styles.message}>Enter the verification code sent to {email.trim()}.</Text>
               <Text style={styles.label}>Verification code</Text>

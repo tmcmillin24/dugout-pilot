@@ -1,11 +1,11 @@
-const inviteOrigin = 'https://dugout-pilot.expo.app';
+export const coachInviteOrigin = 'https://dugout-pilot.expo.app';
 
 export function validCoachCode(code: unknown): code is string {
   return typeof code === 'string' && /^[a-f0-9]{64}$/i.test(code.trim());
 }
 
 export function coachInviteLink(code: string): string {
-  return `${inviteOrigin}/team-join#invite=${encodeURIComponent(code.trim())}`;
+  return `${coachInviteOrigin}/team-join#invite=${encodeURIComponent(code.trim())}`;
 }
 
 export function coachCodeFromFragment(fragment: string): string {
@@ -18,7 +18,7 @@ export function coachCodeFromInput(input: string): string {
   if (validCoachCode(value)) return value;
   try {
     const link = new URL(value);
-    if (link.origin !== inviteOrigin || link.pathname !== '/team-join') return '';
+    if (link.origin !== coachInviteOrigin || link.pathname !== '/team-join') return '';
     return coachCodeFromFragment(link.hash);
   } catch {
     return '';

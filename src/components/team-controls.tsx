@@ -44,7 +44,7 @@ export function JoinTeam({ onJoined, initialCode = '' }: { onJoined: (teamId: st
   </View>;
 }
 
-export function OwnerPanel({ team, onChanged, view = 'coaches' }: { team: Team; onChanged: () => Promise<void>; view?: 'settings' | 'coaches' | 'invite' }) {
+export function OwnerPanel({ team, onChanged, view = 'coaches' }: { team: Team; onChanged: () => Promise<void>; view?: 'settings' | 'coaches' }) {
   const [editingName, setEditingName] = useState(false);
   const [email, setEmail] = useState('');
   const [members, setMembers] = useState<TeamMember[]>([]);
@@ -96,26 +96,6 @@ export function OwnerPanel({ team, onChanged, view = 'coaches' }: { team: Team; 
     <Text style={s.label}>Team name</Text>
     {editingName?<InlineNameEditor value={team.name} label="Team name" minLength={2} onCancel={()=>setEditingName(false)} onSave={async name=>{await renameTeam(team.id,name);await onChanged();if(alive.current){setEditingName(false);setNotice('Team name saved.');}return true;}}/>:<View style={s.section}><Text style={s.body}>{team.name}</Text><Action disabled={busy} onPress={()=>setEditingName(true)}>Edit name</Action></View>}
     </>}
-    {view === 'invite' && (issued ? <View style={s.box}>
-      <Text style={s.heading}>Invite link ready</Text>
-      <Text style={s.label}>{issued.email}</Text>
-      <Text style={s.body}>One-time use · Expires in 7 days</Text>
-      <Action primary disabled={busy} onPress={() => { void run(async () => {
-        const copied = await Clipboard.setStringAsync(coachInviteLink(issued.code));
-        if (!copied) throw new Error('Allow clipboard access and try copying again.');
-        if (alive.current) setNotice('Invite link copied.');
-      }); }}>Copy invite link</Action>
-      {Platform.OS !== 'web' && <Action disabled={busy} onPress={() => { void run(async () => {
-        await Share.share({ message: `You're invited to coach ${team.name} on Dugout Pilot.\n${coachInviteLink(issued.code)}` });
-      }); }}>Share invite link</Action>}
-      <Action disabled={busy} onPress={() => { setIssued(null); setError(''); setNotice(''); }}>Create another invite</Action>
-    </View> : <>
-      <Text style={s.label}>Coach email</Text>
-      <TextInput accessibilityLabel="Coach email" style={s.input} value={email} onChangeText={setEmail}
-        editable={!busy} keyboardType="email-address" autoCorrect={false} autoCapitalize="none"
-        autoComplete="email" placeholder="coach@example.com" placeholderTextColor="#778397" />
-      <Action primary disabled={busy || !email.trim()} onPress={createInvite}>{busy ? 'Creating…' : 'Create invite link'}</Action>
-    </>)}
     <Message text={error} error /><Message text={notice} />
     {view === 'coaches' && <>
     <Text style={s.heading}>Team access</Text>
@@ -123,6 +103,31 @@ export function OwnerPanel({ team, onChanged, view = 'coaches' }: { team: Team; 
       <Text style={s.label}>{member.email}</Text><Text style={s.body}>{member.role === 'owner' ? 'Owner' : 'Coach'}</Text>
       {member.role === 'coach' && <Action danger disabled={busy} onPress={() => confirmAction('Remove coach?', `Remove ${member.email} from ${team.name}? Their account and other teams stay available.`, () => { void run(async () => { await removeTeamCoach(team.id, member.user_id); await load(); if (alive.current) setNotice('Coach access removed.'); }); })}>Remove coach</Action>}
     </View>)}
+    <View style={s.box}>
+      <Text style={s.heading}>Invite a coach</Text>
+      {issued ? <>
+        <Text style={s.label}>Invite link ready</Text>
+        <Text style={s.label}>{issued.email}</Text>
+        <Text style={s.body}>One-time use · Expires in 7 days</Text>
+        <Action primary disabled={busy} onPress={() => { void run(async () => {
+          const copied = await Clipboard.setStringAsync(coachInviteLink(issued.code));
+          if (!copied) throw new Error('Allow clipboard access and try copying again.');
+          if (alive.current) setNotice('Invite link copied.');
+        }); }}>Copy invite link</Action>
+        {Platform.OS !== 'web' && <Action disabled={busy} onPress={() => { void run(async () => {
+          const url = coachInviteLink(issued.code);
+          await Share.share(Platform.OS === 'ios' ? { url } : { message: url });
+        }); }}>Share invite link</Action>}
+        <Action disabled={busy} onPress={() => { setIssued(null); setError(''); setNotice(''); }}>Create another invite</Action>
+      </> : <>
+        <Text style={s.body}>Create a one-time link to send by text. The coach uses this email to sign in or create an account on the website.</Text>
+        <Text style={s.label}>Coach email</Text>
+        <TextInput accessibilityLabel="Coach email" style={s.input} value={email} onChangeText={setEmail}
+          editable={!busy} keyboardType="email-address" autoCorrect={false} autoCapitalize="none"
+          autoComplete="email" placeholder="coach@example.com" placeholderTextColor="#778397" />
+        <Action primary disabled={busy || !email.trim()} onPress={createInvite}>{busy ? 'Creating…' : 'Create invite link'}</Action>
+      </>}
+    </View>
     <Text style={s.heading}>Recent invitations</Text>
     {!loading && !invitations.length && <Text style={s.body}>No invitations yet.</Text>}
     {invitations.map(invitation => <View key={invitation.id} style={s.box}>

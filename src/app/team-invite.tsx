@@ -1,2 +1,6 @@
-import TeamOwnerScreen from '@/components/team-owner-screen';
-export default function Screen() { return <TeamOwnerScreen view="invite" />; }
+import { Redirect, useLocalSearchParams } from 'expo-router';
+
+export default function TeamInviteRedirect() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return <Redirect href={{ pathname: '/team-coaches', params: { id } }} />;
+}
