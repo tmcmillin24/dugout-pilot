@@ -30,6 +30,7 @@ const icons = {
   lock: { ios: 'lock.fill', android: 'lock', web: 'lock' },
   unlock: { ios: 'lock.open', android: 'lock_open', web: 'lock_open' },
   shield: { ios: 'checkmark.shield', android: 'verified_user', web: 'verified_user' },
+  menu: { ios: 'line.3.horizontal', android: 'menu', web: 'menu' },
   more: { ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' },
   trash: { ios: 'trash', android: 'delete_outline', web: 'delete_outline' },
   chat: { ios: 'bubble.left.and.bubble.right', android: 'chat_bubble_outline', web: 'chat_bubble_outline' },
@@ -52,22 +53,48 @@ export function Screen({ title, subtitle, children, back = false, onRefresh, tra
   const insets = useSafeAreaInsets();
   const windowControlsInset = Platform.OS === 'ios' && Platform.isPad && insets.top < 24 ? 26 : 0;
   const [refreshing, setRefreshing] = useState(false);
+  const [openMenuPath, setOpenMenuPath] = useState<string | null>(null);
   const assistant = useRulesAssistant();
   const showNavigation = !['/team-create', '/team-join', '/team-invite'].includes(pathname);
   const webLayout = Platform.OS === 'web' ? webWorkspaceLayout(width) : undefined;
-  const desktop = !!webLayout?.desktop;
-  const hasBottomNav = showNavigation && !desktop;
+  const inlineNavigation = !!webLayout?.inlineNavigation;
+  const showMenuButton = !!webLayout && !inlineNavigation && showNavigation;
+  const menuOpen = showMenuButton && openMenuPath === pathname;
+  const roomyActions = roomy && (!webLayout || webLayout.desktop);
+  const hasBottomNav = showNavigation && !webLayout;
   const horizontalLayout = webLayout && { maxWidth: webLayout.maxWidth, paddingHorizontal: webLayout.gutter };
   const barHeight = 66 + Math.max(insets.bottom, 10);
   const tabScroll = useTabBarScroll(hasBottomNav, barHeight, onScroll);
   return <SafeAreaView edges={['top', 'left', 'right']} style={ui.screen}>
     <View style={webLayout && ui.webToolbarShell}>
-    <View style={[ui.toolbar, { width: '100%', maxWidth: 1180, alignSelf: 'center', paddingHorizontal: tablet ? 32 : roomy ? 24 : 16, height: (tablet ? 88 : 78) + windowControlsInset, paddingTop: windowControlsInset }, horizontalLayout, webLayout && { borderBottomWidth: 0 }, desktop && { height: 76, gap: 20 }]}>
-      {back ? <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => { if (router.canGoBack()) router.back(); else router.replace('/'); }} style={ui.headerButton}><Icon name="back" color={palette.ink} size={20} /></Pressable> : null}
-      <BrandWordmark style={[ui.brandGroup, desktop && ui.desktopBrand]} />
-      {desktop && showNavigation && <DesktopNavigation pathname={pathname} />}
-      <View style={ui.toolbarEnd}>{assistant && <Pressable accessibilityRole="button" accessibilityLabel="Ask the rules assistant" onPress={() => assistant.show()} style={[ui.assistantButton, roomy && { minWidth: 148, minHeight: 50, paddingHorizontal: 16, gap: 9, flexDirection: 'row' }]}><Icon name="chat" color={palette.ink} size={roomy ? 28 : 18} /><Text style={[ui.assistantLabel, roomy && { fontSize: 12, lineHeight: 14, letterSpacing: 0.8 }]}>{roomy ? 'ASK DUGOUT' : 'ASK\nDUGOUT'}</Text></Pressable>}{trailing ?? <Pressable accessibilityRole="button" accessibilityLabel="Open account" onPress={() => { if (pathname !== '/account') router.navigate('/account'); }} style={[ui.headerButton, roomy && { minWidth: 62, minHeight: 62, marginLeft: 10 }]}><Icon name="account" color={palette.ink} size={roomy ? 40 : 25} /></Pressable>}</View>
-    </View>
+      <View style={[
+        ui.toolbar,
+        { width: '100%', maxWidth: 1180, alignSelf: 'center', paddingHorizontal: tablet ? 32 : roomy ? 24 : 16,
+          height: (tablet ? 88 : 78) + windowControlsInset, paddingTop: windowControlsInset },
+        horizontalLayout, webLayout && ui.webToolbar,
+      ]}>
+        {back && <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => { if (router.canGoBack()) router.back(); else router.replace('/'); }} style={ui.headerButton}>
+          <Icon name="back" color={palette.ink} size={20} />
+        </Pressable>}
+        <BrandWordmark style={[ui.brandGroup, inlineNavigation && ui.desktopBrand]} />
+        {inlineNavigation && showNavigation && <WebNavigation pathname={pathname} />}
+        <View style={ui.toolbarEnd}>
+          {assistant && <Pressable accessibilityRole="button" accessibilityLabel="Ask the rules assistant" onPress={() => assistant.show()}
+            style={[ui.assistantButton, roomyActions && { minWidth: 148, minHeight: 50, paddingHorizontal: 16, gap: 9, flexDirection: 'row' }]}>
+            <Icon name="chat" color={palette.ink} size={roomyActions ? 28 : 18} />
+            <Text style={[ui.assistantLabel, roomyActions && { fontSize: 12, lineHeight: 14, letterSpacing: 0.6 }]}>{roomyActions ? 'ASK DUGOUT' : 'ASK\nDUGOUT'}</Text>
+          </Pressable>}
+          {trailing ?? <Pressable accessibilityRole="button" accessibilityLabel="Open account" onPress={() => { if (pathname !== '/account') router.navigate('/account'); }}
+            style={[ui.headerButton, roomyActions && { minWidth: 62, minHeight: 62, marginLeft: 10 }]}>
+            <Icon name="account" color={palette.ink} size={roomyActions ? 40 : 25} />
+          </Pressable>}
+          {showMenuButton && <Pressable accessibilityRole="button" accessibilityLabel={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            accessibilityState={{ expanded: menuOpen }} onPress={() => setOpenMenuPath(menuOpen ? null : pathname)} style={ui.headerButton}>
+            <Icon name={menuOpen ? 'close' : 'menu'} color={palette.ink} size={24} />
+          </Pressable>}
+        </View>
+      </View>
+      {menuOpen && <WebNavigation pathname={pathname} onSelect={() => setOpenMenuPath(null)} />}
     </View>
     <KeyboardAvoidingView style={ui.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView ref={scrollRef} scrollEnabled={scrollEnabled} onScroll={tabScroll.onScroll} scrollEventThrottle={16} style={{ backgroundColor: palette.canvas }} contentContainerStyle={[ui.content, roomy && { maxWidth: 1180, paddingHorizontal: tablet ? 32 : 24, paddingTop: tablet ? 28 : 24, paddingBottom: 40, gap: 24 }, hasBottomNav && { paddingBottom: (roomy ? 40 : 28) + barHeight }, horizontalLayout]} keyboardShouldPersistTaps="handled" refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} tintColor={palette.accent} onRefresh={() => { setRefreshing(true); void onRefresh().finally(() => setRefreshing(false)); }} /> : undefined}>
@@ -86,12 +113,12 @@ const bottomDestinations = [
   { path: '/teams', title: 'Teams', icon: 'teams' },
 ] as const;
 
-function DesktopNavigation({ pathname }: { pathname: string }) {
-  return <View accessibilityRole="navigation" accessibilityLabel="Main navigation" style={ui.desktopNav}>
+function WebNavigation({ pathname, onSelect }: { pathname: string; onSelect?: () => void }) {
+  return <View accessibilityRole="navigation" accessibilityLabel="Main navigation" style={onSelect ? ui.webMenu : ui.desktopNav}>
     {bottomDestinations.map(destination => {
       const selected = pathname === destination.path;
       return <Link key={destination.path} href={destination.path} asChild>
-        <Pressable accessibilityRole="link" accessibilityState={{ selected }} style={({ pressed }) => [
+        <Pressable accessibilityRole="link" accessibilityState={{ selected }} onPress={onSelect} style={({ pressed }) => [
           ui.desktopLink, selected && ui.desktopLinkSelected, pressed && ui.dim,
         ]}>
           <Text style={[ui.desktopLinkLabel, selected && ui.desktopLinkLabelSelected]}>{destination.title}</Text>
@@ -171,7 +198,9 @@ export const ui = StyleSheet.create({
   flex: { flex: 1 }, screen: { flex: 1, backgroundColor: palette.panel }, content: { paddingHorizontal: 18, paddingTop: 20, paddingBottom: 28, gap: 22, backgroundColor: palette.canvas, width: '100%', maxWidth: 720, alignSelf: 'center', flexGrow: 1 },
   toolbar: { height: 78, backgroundColor: palette.panel, borderBottomWidth: 1, borderBottomColor: palette.line, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 8 }, brandGroup: { flex: 1, maxWidth: 218, minWidth: 0, justifyContent: 'center' }, toolbarEnd: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center' }, assistantButton: { minWidth: 60, minHeight: 44, paddingHorizontal: 9, borderRadius: 12, backgroundColor: palette.badgeSurface, borderWidth: 1, borderColor: '#F5C6AD', alignItems: 'center', justifyContent: 'center', gap: 2 }, assistantLabel: { color: palette.ink, fontSize: 8, lineHeight: 9, textAlign: 'center', fontWeight: '800', letterSpacing: 0.6 }, headerButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   webToolbarShell: { borderBottomWidth: 1, borderBottomColor: palette.line, backgroundColor: palette.panel },
-  desktopBrand: { flex: 0, width: 198 },
+  webToolbar: { borderBottomWidth: 0, height: 76, gap: 8 },
+  webMenu: { borderTopWidth: 1, borderTopColor: palette.line, padding: 12, gap: 4 },
+  desktopBrand: { flex: 0, width: 170 },
   desktopNav: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   desktopLink: { minHeight: 42, paddingHorizontal: 12, borderRadius: 8, justifyContent: 'center' },
   desktopLinkSelected: { backgroundColor: palette.badgeSurface },

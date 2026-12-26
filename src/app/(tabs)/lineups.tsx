@@ -1,4 +1,4 @@
-import { webWorkspaceLayout } from '@/lib/responsive-layout';
+import { webDefenseLayout, webWorkspaceLayout } from '@/lib/responsive-layout';
 import { LineupExport } from '@/components/lineup-export';
 import { PlanGate } from '@/components/plan-access';
 import { defenseLimit, hasPlan } from '@/lib/team-plans';
@@ -60,6 +60,7 @@ function Defense({ board, game, update }: GameProps) {
   const [savingAssignment, setSavingAssignment] = useState(false);
   const [assignmentError, setAssignmentError] = useState('');
   const [problem, setProblem] = useState('');
+  const [defenseWidth, setDefenseWidth] = useState(0);
   const eligiblePlayers = position ? playersForPosition(board.players, position) : [];
   const assignedElsewhere = new Set(Object.entries(game.positions)
     .filter(([assignedPosition]) => assignedPosition !== position).map(([, id]) => id));
@@ -71,21 +72,25 @@ function Defense({ board, game, update }: GameProps) {
   const recorded = game.defenseInnings?.[inningNumber];
   const bench = board.players.filter(p => !Object.values(game.positions).includes(p.id));
   const { width, height } = useWindowDimensions();
-  const desktop = Platform.OS === 'web' && webWorkspaceLayout(width).desktop;
-  const landscape = desktop || (width >= 900 && height >= 600 && width > height);
-  const rosterHeight=landscape?Math.min(360,Math.max(288,(Math.floor((height-350)*0.55/72)+1)*72)):300;
+  const isWeb = Platform.OS === 'web';
+  const { maxWidth, gutter } = webWorkspaceLayout(width);
+  const webLayout = webDefenseLayout(defenseWidth || Math.max(0, Math.min(width, maxWidth) - gutter * 2));
+  const landscape = !isWeb && width >= 900 && height >= 600 && width > height;
+  const rosterHeight = isWeb ? Math.min(460, Math.max(240, Math.round(height * 0.46)))
+    : landscape ? Math.min(360, Math.max(288, (Math.floor((height - 350) * 0.55/72) + 1) * 72)) : 300;
+  const fixedRosterHeight = isWeb ? undefined : rosterHeight;
   const field=<DefensiveDiamond board={board} positions={game.positions} disabled={!writable} onPosition={next => { setAssignmentError(''); setPosition(next); }} />;
   const saveControls=<View style={c.row}><View style={c.grow}><Choice label="Save defense to slot" value={slot} options={board.defensiveLineups.slice(0,limit).map(l => ({ value: l.id, label: l.name }))} onChange={setSlot} disabled={!writable} /></View><Button secondary style={{minHeight:76}} disabled={!writable} onPress={() => { void commit(b => ({ ...b, defensiveLineups: b.defensiveLineups.map(l => l.id === slot ? { ...l, positions: { ...game.positions } } : l) })); }}>SAVE</Button></View>;
   const outingControls=<PlanGate plan="pro" title="Defensive innings tracking"><Section title="Confirm this outing"><Text style={ui.body}>Select the inning, then confirm the field assignments.</Text><Field label="Inning" value={inning} onChange={setInning} numeric /><Button disabled={!writable || !Number.isInteger(inningNumber) || inningNumber < 1 || inningNumber > 30 || !Object.values(game.positions).some(Boolean)} onPress={() => setConfirm(true)}>CONFIRM THIS OUTING</Button></Section></PlanGate>;
-  const benchList=<Section title={`Bench · ${bench.length}`}><Panel><ScrollRoster maxHeight={rosterHeight} height={rosterHeight}>{bench.length ? bench.map(p => <View key={p.id} style={[c.item,c.row,landscape&&{height:72,padding:12,gap:8}]}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[c.number,landscape&&{width:34,fontSize:21}]}>{p.number || '—'}</Text>{landscape?<View style={{flex:1,minWidth:0,gap:3}}><Text numberOfLines={1} style={ui.rowTitle}>{formatPlayerName(p.name)}</Text>{hasPlan(active,'pro')&&<Text style={c.small}>{fieldInnings(game,p.id)} IP</Text>}</View>:<><Text numberOfLines={1} style={[ui.rowTitle,c.grow]}>{formatPlayerName(p.name)}</Text>{hasPlan(active,'pro')&&<Text style={c.small}>{fieldInnings(game,p.id)} IP</Text>}</>}</View>) : <View style={c.item}><Text style={ui.body}>Everyone is on the field.</Text></View>}</ScrollRoster></Panel></Section>;
-  const inningsList=<PlanGate plan="pro" title="Field innings and playing time"><Section title={`Field innings · ${board.players.length}`}><Panel><ScrollRoster maxHeight={rosterHeight} height={rosterHeight}>{board.players.map(p => {
+  const benchList=<Section title={`Bench · ${bench.length}`}><Panel><ScrollRoster maxHeight={rosterHeight} height={fixedRosterHeight}>{bench.length ? bench.map(p => <View key={p.id} style={[c.item,c.row,landscape&&{height:72,padding:12,gap:8},isWeb&&l.webRosterRow]}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[c.number,landscape&&{width:34,fontSize:21},isWeb&&l.webJersey]}>{p.number || '—'}</Text>{landscape?<View style={{flex:1,minWidth:0,gap:3}}><Text numberOfLines={1} style={ui.rowTitle}>{formatPlayerName(p.name)}</Text>{hasPlan(active,'pro')&&<Text style={c.small}>{fieldInnings(game,p.id)} IP</Text>}</View>:<><Text numberOfLines={1} style={[ui.rowTitle,c.grow]}>{formatPlayerName(p.name)}</Text>{hasPlan(active,'pro')&&<Text style={c.small}>{fieldInnings(game,p.id)} IP</Text>}</>}</View>) : <View style={c.item}><Text style={ui.body}>Everyone is on the field.</Text></View>}</ScrollRoster></Panel></Section>;
+  const inningsList=<PlanGate plan="pro" title="Field innings and playing time"><Section title={`Field innings · ${board.players.length}`}><Panel><ScrollRoster maxHeight={rosterHeight} height={fixedRosterHeight}>{board.players.map(p => {
     const totals=fieldPlayingTime(board,p.id);
-    return <View key={p.id} style={[c.item,c.row,landscape&&{height:72,padding:12,gap:8}]}>
-      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[c.number,landscape&&{width:34,fontSize:21}]}>{p.number || '—'}</Text>
+    return <View key={p.id} style={[c.item,c.row,landscape&&{height:72,padding:12,gap:8},isWeb&&l.webRosterRow]}>
+      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[c.number,landscape&&{width:34,fontSize:21},isWeb&&l.webJersey]}>{p.number || '—'}</Text>
       <View style={{flex:1,minWidth:0,gap:6}}>
         <Text numberOfLines={1} style={ui.rowTitle}>{formatPlayerName(p.name)}</Text>
-        <View style={{flexDirection:'row',gap:16}}>
-          {([{label:'Games',value:totals.games},{label:'Innings',value:totals.innings}]).map(stat=><View key={stat.label} style={{flex:1,minWidth:0,flexDirection:'row',alignItems:'baseline',justifyContent:'space-between',gap:4}}>
+        <View style={isWeb?l.webFieldStats:{flexDirection:'row',gap:16}}>
+          {([{label:'Games',value:totals.games},{label:'Innings',value:totals.innings}]).map(stat=><View key={stat.label} style={isWeb?l.webStat:{flex:1,minWidth:0,flexDirection:'row',alignItems:'baseline',justifyContent:'space-between',gap:4}}>
             <Text style={c.small}>{stat.label}</Text>
             <Text style={[c.small,{fontVariant:['tabular-nums'],fontWeight:'700',color:palette.ink}]}>{stat.value}</Text>
           </View>)}
@@ -95,7 +100,25 @@ function Defense({ board, game, update }: GameProps) {
   })}</ScrollRoster></Panel></Section></PlanGate>;
   return <>
     <Choice label="Defensive lineup" value={defensiveMode(game, board.defensiveLineups)} options={[{ value: 'manual', label: 'Custom defense' }, ...board.defensiveLineups.slice(0,limit).map(l => ({ value: l.id, label: `${l.name} · P: ${playerName(board, l.positions.P)}` }))]} disabled={!writable} onChange={id => { const lineup = board.defensiveLineups.find(l => l.id === id); if (lineup) void update(g => applyDefensiveLineup(g, lineup, board.players)); else void update(g => ({ ...g, defensiveLineupId: 'manual' })); }} />
-    {landscape?<View key="landscape-defense" style={{flexDirection:'row',alignItems:'stretch',gap:22}}><View style={[{flex:0.4,minWidth:0,gap:16},desktop&&{maxWidth:520}]}>{field}<View style={{marginTop:'auto'}}>{saveControls}</View></View><View style={{flex:0.6,minWidth:0,gap:20}}><ResponsiveColumns minimum={210} gap={16}><View style={c.group}>{inningsList}</View><View style={c.group}>{benchList}</View></ResponsiveColumns><View style={{marginTop:'auto'}}>{outingControls}</View></View></View>:<ResponsiveColumns key="portrait-defense" stretch><View style={[c.group,{flexGrow:1,justifyContent:'space-between'}]}>{field}{saveControls}{outingControls}</View><View style={[c.group,{flexGrow:1,justifyContent:'space-between'}]}>{inningsList}{benchList}</View></ResponsiveColumns>}
+    {isWeb ? <View key="web-defense" style={[l.webDefense, webLayout.sideBySide && l.webDefenseWide]}
+      onLayout={event => { const measured = event.nativeEvent.layout.width; if (measured > 0) setDefenseWidth(measured); }}>
+      <View style={[l.webField, { width: webLayout.fieldWidth }]}>
+        <Section title="Defensive field">{field}{saveControls}</Section>
+      </View>
+      <View style={[l.webRosters, webLayout.sideBySide && l.webRostersWide]}>
+        <ResponsiveColumns minimum={280} gap={16}>{inningsList}{benchList}</ResponsiveColumns>
+        {outingControls}
+      </View>
+    </View> : landscape ? <View key="landscape-defense" style={{flexDirection:'row',alignItems:'stretch',gap:22}}>
+      <View style={{flex:0.4,minWidth:0,gap:16}}>{field}<View style={{marginTop:'auto'}}>{saveControls}</View></View>
+      <View style={{flex:0.6,minWidth:0,gap:20}}>
+        <ResponsiveColumns minimum={210} gap={16}><View style={c.group}>{inningsList}</View><View style={c.group}>{benchList}</View></ResponsiveColumns>
+        <View style={{marginTop:'auto'}}>{outingControls}</View>
+      </View>
+    </View> : <ResponsiveColumns key="portrait-defense" stretch>
+      <View style={[c.group,{flexGrow:1,justifyContent:'space-between'}]}>{field}{saveControls}{outingControls}</View>
+      <View style={[c.group,{flexGrow:1,justifyContent:'space-between'}]}>{inningsList}{benchList}</View>
+    </ResponsiveColumns>}
 
     <Sheet title={`${position ?? ''} assignment`} showSaving={false} open={position !== null} onClose={() => { if (!savingAssignment) setPosition(null); }}>
     <StatusMessage text={assignmentError} error />
@@ -134,6 +157,16 @@ function LineupSectionHeader({title,caption}:{title:string;caption:string}) {
  return <View style={l.sectionHeader}><DisplayText accessibilityRole="header" style={l.sectionTitle}>{title.toUpperCase()}</DisplayText><Text style={l.sectionCaption}>{caption}</Text></View>;
 }
 const l=StyleSheet.create({
+  webDefense: { width: '100%', alignItems: 'center', gap: 22 },
+  webDefenseWide: { flexDirection: 'row', alignItems: 'flex-start' },
+  webField: { maxWidth: '100%', minWidth: 0 },
+  webRosters: { width: '100%', minWidth: 0, gap: 20 },
+  webRostersWide: { width: undefined, flex: 1 },
+  webRosterRow: { padding: 12, gap: 10, minHeight: 56 },
+  webJersey: { width: 32, fontSize: 20 },
+  webFieldStats: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  webStat: { flexDirection: 'row', alignItems: 'baseline', gap: 6, minWidth: 68 },
+
  sectionHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:12,paddingHorizontal:16,paddingVertical:14,backgroundColor:palette.navy,borderRadius:8,borderBottomWidth:3,borderBottomColor:palette.accent},
  sectionTitle:{color:palette.white,fontSize:23,lineHeight:28,flexShrink:1},sectionCaption:{color:'#AFCBDB',fontSize:10,fontWeight:'800',letterSpacing:1},
  staffHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',padding:14,backgroundColor:'#E8F0F5',gap:8},staffTitle:{color:palette.navy,fontSize:11,fontWeight:'900',letterSpacing:1},staffCount:{color:palette.muted,fontSize:10,fontWeight:'700'},pitcherNumber:{color:palette.accent,fontSize:16,fontWeight:'900',fontVariant:['tabular-nums'],minWidth:40},

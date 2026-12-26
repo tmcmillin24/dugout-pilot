@@ -21,14 +21,14 @@ measured=770;const aligned=exports.ResponsiveColumns({children:['field','innings
 measured=357;const stacked=exports.ResponsiveColumns({children:['field','innings'],stretch:true});assert.equal(stacked.props.style.alignItems,'flex-start');
 
 // Exercise the web Screen, including its toolbar, navigation, and scroll gutters.
-let screenWidth=2560, platform='web';
+let screenWidth=2560, platform='web', openMenuPath=null;
 const screens={};
 const screenSource=readFileSync(new URL('../src/components/app-ui.tsx',import.meta.url),'utf8');
 vm.runInNewContext(ts.transpileModule(screenSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,{
   exports:screens,
   require:name=>{
     if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};
-    if(name==='react')return {useState:value=>[value,()=>{}]};
+    if(name==='react')return {useState:value=>value===null?[openMenuPath,next=>{openMenuPath=next;}]:[value,()=>{}]};
     if(name==='react-native')return {
       Platform:{get OS(){return platform;}},
       useWindowDimensions:()=>({width:screenWidth}),
@@ -51,17 +51,28 @@ function findScreenNode(tree,test){
 }
 for(const [system,width,hasDesktopNav,cap,gutter] of [
   ['web',2560,true,1600,44],['web',1440,true,1600,44],
-  ['web',1050,true,1600,32],['web',768,false,1600,24],
+  ['web',1050,true,1600,32],['web',834,true,1600,24],['web',768,false,1600,24],
   ['web',390,false,1600,16],['ios',1366,false,1180,32],
 ]){
   platform=system;screenWidth=width;
   const tree=screens.Screen({title:'Layout test',children:'Content'});
   const content=findScreenNode(tree,node=>node.type==='ScrollView');
   const toolbar=findScreenNode(tree,node=>Array.isArray(node.props?.style)&&node.props.style[0]===screens.ui.toolbar);
-  const desktopNav=findScreenNode(tree,node=>node.type?.name==='DesktopNavigation');
+  const desktopNav=findScreenNode(tree,node=>node.type?.name==='WebNavigation');
   const bottomNav=findScreenNode(tree,node=>node.type?.name==='BottomNavigation');
   assert.equal(!!desktopNav,hasDesktopNav);
-  assert.equal(!!bottomNav,!hasDesktopNav);
+  assert.equal(!!bottomNav,system==='ios');
+  const burger=findScreenNode(tree,node=>node.props?.accessibilityLabel==='Open navigation menu');
+  assert.equal(!!burger,system==='web'&&!hasDesktopNav);
+  if (burger) {
+    burger.props.onPress();
+    const expanded=screens.Screen({title:'Layout test',children:'Content'});
+    const expandedNav=findScreenNode(expanded,node=>node.type?.name==='WebNavigation');
+    assert.ok(expandedNav);
+    const lineupLink=expandedNav.type(expandedNav.props).props.children.find(link=>link.props.href==='/lineups');
+    lineupLink.props.children.props.onPress();
+    assert.equal(openMenuPath,null);
+  }
   for(const styles of [content.props.contentContainerStyle,toolbar.props.style]){
     const applied=Object.assign({},...styles);
     assert.equal(applied.width,'100%');
@@ -74,4 +85,20 @@ for(const [system,width,hasDesktopNav,cap,gutter] of [
     assert.equal(links.find(link=>link.props.href==='/lineups').props.children.props.accessibilityState.selected,true);
   }
 }
-console.log('PASS desktop and mobile web Screen geometry, active links, and navigation breakpoint; iPad layout retained.');
+console.log('PASS web navigation shows inline links at iPad Pro width and an expandable menu below it; native navigation retained.');
+
+const brand={};
+const brandSource=readFileSync(new URL('../src/components/brand-wordmark.tsx',import.meta.url),'utf8');
+vm.runInNewContext(ts.transpileModule(brandSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,{
+  exports:brand,require:name=>name==='react/jsx-runtime'?{jsx,jsxs:jsx}:name==='react-native'?{
+    Platform:{OS:'web'},StyleSheet:{create:style=>style},
+  }:name==='expo-image'?{Image:'Image'}:'wordmark.jpg',
+});
+const logoTree=brand.BrandWordmark({});
+const logo=findScreenNode(logoTree,node=>node.type==='Image');
+const frame=findScreenNode(logoTree,node=>node.props?.children===logo);
+assert.ok(frame.props.style.height>0,'The web logo must have a nonzero height before it loads.');
+assert.equal(logo.props.style.width,'100%');
+assert.equal(logo.props.style.height,'100%');
+assert.equal(logo.props.contentFit,'contain');
+console.log('PASS the marked logo reserves a visible web image box.');
