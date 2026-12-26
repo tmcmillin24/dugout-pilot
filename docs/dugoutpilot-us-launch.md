@@ -40,7 +40,7 @@ npx eas-cli@latest build --platform ios --profile preview
 ```
 
 - From Home, add a dated game. Enter notes, save, switch games and return. Check the notes on a second device with access when available.
-- For a coach who already has a confirmed account, use the email on that account. The coach signs in and either opens the invitation link or pastes the team invite code under **Teams → Join Team**, then taps **Accept invitation**.
+- For a coach who already has a confirmed account, use the email on that account. Use **Create invite link**, then **Copy invite link** or **Share invite link** to send it. The coach signs in and either opens the invitation link or pastes it under **Teams → Join Team**, then taps **Accept invitation**. Each link is tied to the invited email, expires in seven days, and can grant access once. Revoking the link removes it from Recent invitations.
 - From a team-owner account, create an invitation for a fresh address. Open the share link in a private browser, create the invited account, verify its email using the code and accept the invitation. Test an invalid email code, resend, and an invitation opened under a different address.
 - On the test account, go to **Account → Account security → Set up authenticator**. Add the time-based setup key to an authenticator app, verify it, and sign out. Sign back in, try an incorrect code, then enter the current code. Repeat in a private browser to validate the hosted flow.
 - In the director site, verify a connected team's roster and player stats. **Manage roster** appears for users with a coaching membership, with the existing team write permissions. Check that a different account cannot open the organization by pasting its dashboard URL.

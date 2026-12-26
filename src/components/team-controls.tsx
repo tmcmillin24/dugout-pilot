@@ -1,5 +1,5 @@
 import * as Clipboard from 'expo-clipboard';
-import { coachInviteLink, validCoachCode } from '@/lib/coach-invite-link';
+import { coachCodeFromInput, coachInviteLink } from '@/lib/coach-invite-link';
 import { InlineNameEditor } from './inline-name-editor';
 import { palette } from './app-ui';
 import { randomUUID } from 'expo-crypto';
@@ -19,24 +19,26 @@ function confirmAction(title: string, message: string, action: () => void) {
 }
 
 export function JoinTeam({ onJoined, initialCode = '' }: { onJoined: (teamId: string) => Promise<void>; initialCode?: string }) {
-  const [code, setCode] = useState(initialCode);
+  const [entry, setEntry] = useState(initialCode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const inFlight = useRef(false);
   async function accept() {
     if (inFlight.current) return;
-    if (!validCoachCode(code)) { setError('Paste the complete invitation code supplied by your team owner.'); return; }
+    const code = coachCodeFromInput(entry);
+    if (!code) { setError('Paste the full invite link or code from your team owner.'); return; }
     inFlight.current = true; setBusy(true); setError('');
     try {
       const teamId = await acceptCoachInvite(code);
-      setCode('');
+      if (!initialCode) setEntry('');
       await onJoined(teamId);
     } catch (reason) { setError(teamError(reason)); }
     finally { inFlight.current = false; setBusy(false); }
   }
   return <View style={s.section}>
-    <Text style={s.body}>Sign in with the email the owner invited. Paste the team invite code they shared.</Text>
-    <TextInput accessibilityLabel="Invitation code" style={s.input} value={code} onChangeText={setCode} editable={!busy} autoCorrect={false} autoCapitalize="none" placeholder="Invitation code" placeholderTextColor="#778397" />
+    <Text style={s.body}>Use the email address the team owner invited.</Text>
+    {!initialCode && <TextInput accessibilityLabel="Invite link or code" style={s.input} value={entry} onChangeText={setEntry}
+      editable={!busy} autoCorrect={false} autoCapitalize="none" placeholder="Paste invite link or code" placeholderTextColor="#778397" />}
     <Message text={error} error />
     <Action primary disabled={busy} onPress={() => { void accept(); }}>{busy ? 'Joining…' : 'Accept invitation'}</Action>
   </View>;
@@ -62,7 +64,7 @@ export function OwnerPanel({ team, onChanged, view = 'coaches' }: { team: Team; 
     const current = ++revision.current;
     try {
       const [people, pending] = await Promise.all([listTeamCoaches(team.id), listTeamInvitations(team.id)]);
-      if (alive.current && revision.current === current) { setMembers(people); setInvitations(pending); }
+      if (alive.current && revision.current === current) { setMembers(people); setInvitations(pending.filter(invitation => invitation.status !== 'revoked')); }
     } catch (reason) { if (alive.current && revision.current === current) { setError(teamError(reason)); setMembers([]); setInvitations([]); } }
     finally { if (alive.current && revision.current === current) setLoading(false); }
   }, [team.id, view]);
@@ -86,7 +88,6 @@ export function OwnerPanel({ team, onChanged, view = 'coaches' }: { team: Team; 
       await inviteCoach(team.id, draft.email, draft.id, draft.code);
       if (!alive.current) return;
       setIssued(draft); request.current = null; setEmail('');
-      setNotice('Ready to share. Expires in 7 days.');
       await load();
     });
   }
@@ -95,28 +96,26 @@ export function OwnerPanel({ team, onChanged, view = 'coaches' }: { team: Team; 
     <Text style={s.label}>Team name</Text>
     {editingName?<InlineNameEditor value={team.name} label="Team name" minLength={2} onCancel={()=>setEditingName(false)} onSave={async name=>{await renameTeam(team.id,name);await onChanged();if(alive.current){setEditingName(false);setNotice('Team name saved.');}return true;}}/>:<View style={s.section}><Text style={s.body}>{team.name}</Text><Action disabled={busy} onPress={()=>setEditingName(true)}>Edit name</Action></View>}
     </>}
-    {view === 'invite' && <>
-    <Text style={s.label}>Coach email</Text>
-    <Text style={s.body}>This invitation works only for the email below.</Text>
-    <TextInput accessibilityLabel="Coach email" style={s.input} value={email} onChangeText={setEmail} editable={!busy} keyboardType="email-address" autoCorrect={false} autoCapitalize="none" autoComplete="email" placeholder="coach@example.com" placeholderTextColor="#778397" />
-    <Action primary disabled={busy} onPress={createInvite}>{busy ? 'Working…' : 'Create coach invitation'}</Action>
-    {issued && <View style={s.box}>
-      <Text style={s.label}>Invitation for {issued.email}</Text>
-      <Text selectable style={s.code}>{issued.code}</Text>
-      <Text style={s.body}>Send the link or code to {issued.email} by email or text.</Text>
-      <Action disabled={busy} onPress={() => { void run(async () => {
+    {view === 'invite' && (issued ? <View style={s.box}>
+      <Text style={s.heading}>Invite link ready</Text>
+      <Text style={s.label}>{issued.email}</Text>
+      <Text style={s.body}>One-time use · Expires in 7 days</Text>
+      <Action primary disabled={busy} onPress={() => { void run(async () => {
         const copied = await Clipboard.setStringAsync(coachInviteLink(issued.code));
-        if (!alive.current) return;
-        if (copied) setNotice('Invitation link copied.');
-        else setError('Could not copy the link. Select the displayed link or share the invite code.');
-      }); }}>Copy invitation link</Action>
-      <Text selectable style={s.body}>{coachInviteLink(issued.code)}</Text>
+        if (!copied) throw new Error('Allow clipboard access and try copying again.');
+        if (alive.current) setNotice('Invite link copied.');
+      }); }}>Copy invite link</Action>
       {Platform.OS !== 'web' && <Action disabled={busy} onPress={() => { void run(async () => {
         await Share.share({ message: `You're invited to coach ${team.name} on Dugout Pilot.\n${coachInviteLink(issued.code)}` });
-      }); }}>Share invitation link</Action>}
-      <Action onPress={() => setIssued(null)}>Hide code</Action>
-    </View>}
-    </>}
+      }); }}>Share invite link</Action>}
+      <Action disabled={busy} onPress={() => { setIssued(null); setError(''); setNotice(''); }}>Create another invite</Action>
+    </View> : <>
+      <Text style={s.label}>Coach email</Text>
+      <TextInput accessibilityLabel="Coach email" style={s.input} value={email} onChangeText={setEmail}
+        editable={!busy} keyboardType="email-address" autoCorrect={false} autoCapitalize="none"
+        autoComplete="email" placeholder="coach@example.com" placeholderTextColor="#778397" />
+      <Action primary disabled={busy || !email.trim()} onPress={createInvite}>{busy ? 'Creating…' : 'Create invite link'}</Action>
+    </>)}
     <Message text={error} error /><Message text={notice} />
     {view === 'coaches' && <>
     <Text style={s.heading}>Team access</Text>
@@ -129,7 +128,18 @@ export function OwnerPanel({ team, onChanged, view = 'coaches' }: { team: Team; 
     {invitations.map(invitation => <View key={invitation.id} style={s.box}>
       <Text style={s.label}>{invitation.email}</Text>
       <Text style={s.body}>{invitation.status} · Expires {new Date(invitation.expires_at).toLocaleDateString()}</Text>
-      {invitation.status === 'pending' && <Action disabled={busy} onPress={() => confirmAction('Revoke invitation?', `The invitation for ${invitation.email} will stop working.`, () => { void run(async () => { await revokeCoachInvite(team.id, invitation.id); if (alive.current) setIssued(value => value?.id === invitation.id ? null : value); await load(); if (alive.current) setNotice('Invitation revoked.'); }); })}>Revoke invitation</Action>}
+      {invitation.status === 'pending' && <Action disabled={busy} onPress={() => {
+        confirmAction('Revoke invitation?', `The invitation for ${invitation.email} will stop working.`, () => {
+          void run(async () => {
+            await revokeCoachInvite(team.id, invitation.id);
+            if (!alive.current) return;
+            setIssued(value => value?.id === invitation.id ? null : value);
+            setInvitations(current => current.filter(item => item.id !== invitation.id));
+            await load();
+            if (alive.current) setNotice('Invitation revoked.');
+          });
+        });
+      }}>Revoke invitation</Action>}
     </View>)}
     <Action disabled={busy || loading} onPress={() => { setLoading(true); setError(''); void load(); }}>Refresh team access</Action>
     </>}
@@ -186,5 +196,5 @@ const s = StyleSheet.create({
   primaryAction: { backgroundColor: palette.accent, borderColor: palette.accent }, primaryActionText: { color: palette.ink },
   action: { borderColor: palette.line, borderWidth: 1, borderRadius: 4, padding: 14, minHeight: 48, justifyContent: 'center' }, actionText: { color: palette.ink, fontWeight: '700', textAlign: 'center' }, disabled: { opacity: 0.5 },
   input: { backgroundColor: palette.canvas, borderColor: palette.line, borderWidth: 1, borderRadius: 5, padding: 14, fontSize: 16, color: palette.ink },
-  error: { color: palette.error, lineHeight: 22 }, notice: { color: palette.accent, lineHeight: 22 }, code: { color: palette.ink, fontFamily: 'monospace', lineHeight: 22 }, meta: { color: '#8d9bb0', fontSize: 12 },
+  error: { color: palette.error, lineHeight: 22 }, notice: { color: palette.accent, lineHeight: 22 }, meta: { color: '#8d9bb0', fontSize: 12 },
 });
