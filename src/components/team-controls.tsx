@@ -112,8 +112,8 @@ export function OwnerPanel({ team, onChanged, view = 'coaches' }: { team: Team; 
       }); }}>Copy invitation link</Action>
       <Text selectable style={s.body}>{coachInviteLink(issued.code)}</Text>
       {Platform.OS !== 'web' && <Action disabled={busy} onPress={() => { void run(async () => {
-        await Share.share({ message: `Join ${team.name} in Dugout Pilot. Sign in or create an account with ${issued.email} and accept the invitation. It expires in 7 days.\n\n${coachInviteLink(issued.code)}\n\nApp invite code: ${issued.code}` });
-      }); }}>Share invitation</Action>}
+        await Share.share({ message: `You're invited to coach ${team.name} on Dugout Pilot.\n${coachInviteLink(issued.code)}` });
+      }); }}>Share invitation link</Action>}
       <Action onPress={() => setIssued(null)}>Hide code</Action>
     </View>}
     </>}
