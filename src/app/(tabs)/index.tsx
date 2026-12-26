@@ -1,12 +1,13 @@
+import { AddGameButton } from '@/components/game-card';
 import { TeamSetup } from '@/components/team-setup';
 import { GameReadiness } from '@/components/game-readiness';
 import { SyncStatus } from '@/components/sync-status';
 import { ResponsiveColumns } from '@/components/responsive-columns';
 import { TeamLogo } from '@/components/team-logo';
 import { Image } from 'expo-image';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button, Icon, Loading, MenuRow, Panel, Screen, Section, StatusMessage, palette, ui } from '@/components/app-ui';
 import { DisplayText } from '@/components/sports-type';
 import { useCoaching } from '@/providers/coaching-provider';
@@ -24,6 +25,9 @@ export default function HomeScreen() {
   const upcomingPractice=upcoming?.kind==='practice'?board?.practicePlans?.find(p=>p.id===upcoming.id):undefined;
   const eventDate=upcoming?new Date(upcoming.date+'T12:00:00'):null;
   const [heroWidth, setHeroWidth] = useState(0);
+  useEffect(() => {
+    if (Platform.OS === 'web' && window.location.hostname === 'director.dugoutpilot.us') router.replace('/organizations');
+  }, []);
   return <Screen title="Clubhouse" hideTitle onRefresh={async () => { await refresh(); await coaching.reload(); }}>
     <StatusMessage text={error || coaching.error} error />
     {active&&<SyncStatus/>}
@@ -39,6 +43,7 @@ export default function HomeScreen() {
       </View>
     </View> : !error ? <View style={s.empty}><Icon name="ball" size={40} color={palette.accent} /><DisplayText italic style={s.emptyTitle}>MAKE IT YOUR DUGOUT.</DisplayText><Text style={s.emptyCopy}>Create your team or join your coaching staff.</Text><Button onPress={() => router.push('/team-create')}>CREATE A TEAM</Button><Button secondary onPress={() => router.push('/team-join')}>JOIN A TEAM</Button></View> : <Button secondary onPress={() => { void refresh(); }}>Try again</Button>}
     {active && <>
+      {board && <AddGameButton board={board} />}
       <ResponsiveColumns><Section title="Coach's corner"><Panel accent="navy">
         <MenuRow icon="teams" title="Coaching staff" description={active.role === 'owner' ? 'Manage team access' : 'Your coaching access'} onPress={() => { if (active.role === 'owner') router.push({ pathname: '/team-coaches', params: { id: active.id } }); else router.navigate('/teams'); }} />
         <MenuRow icon="link" title="Practice" description="Build your next session" onPress={() => router.navigate('/practice')} />

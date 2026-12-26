@@ -1,6 +1,6 @@
 import { useTabBarScroll } from './tab-bar-scroll';
 import { useRulesAssistant } from '@/providers/rules-assistant-provider';
-import { Image } from 'expo-image';
+import { BrandWordmark } from './brand-wordmark';
 import { DisplayText } from './sports-type';
 import { SymbolView } from 'expo-symbols';
 import { router, usePathname } from 'expo-router';
@@ -58,7 +58,7 @@ export function Screen({ title, subtitle, children, back = false, onRefresh, tra
   return <SafeAreaView edges={['top', 'left', 'right']} style={ui.screen}>
     <View style={[ui.toolbar, { width: '100%', maxWidth: 1180, alignSelf: 'center', paddingHorizontal: tablet ? 32 : roomy ? 24 : 16, height: (tablet ? 88 : 78) + windowControlsInset, paddingTop: windowControlsInset }]}>
       {back ? <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => { if (router.canGoBack()) router.back(); else router.replace('/'); }} style={ui.headerButton}><Icon name="back" color={palette.ink} size={20} /></Pressable> : null}
-      <View style={ui.brandGroup}><Image source={require('@/assets/images/dugout-pilot-wordmark.jpeg')} contentFit="contain" contentPosition="left center" accessibilityLabel="Dugout Pilot" style={ui.brandLogo} /></View>
+      <BrandWordmark style={ui.brandGroup} />
       <View style={ui.toolbarEnd}>{assistant && <Pressable accessibilityRole="button" accessibilityLabel="Ask the rules assistant" onPress={() => assistant.show()} style={[ui.assistantButton, roomy && { minWidth: 148, minHeight: 50, paddingHorizontal: 16, gap: 9, flexDirection: 'row' }]}><Icon name="chat" color={palette.ink} size={roomy ? 28 : 18} /><Text style={[ui.assistantLabel, roomy && { fontSize: 12, lineHeight: 14, letterSpacing: 0.8 }]}>{roomy ? 'ASK DUGOUT' : 'ASK\nDUGOUT'}</Text></Pressable>}{trailing ?? <Pressable accessibilityRole="button" accessibilityLabel="Open account" onPress={() => { if (pathname !== '/account') router.navigate('/account'); }} style={[ui.headerButton, roomy && { minWidth: 62, minHeight: 62, marginLeft: 10 }]}><Icon name="account" color={palette.ink} size={roomy ? 40 : 25} /></Pressable>}</View>
     </View>
     <KeyboardAvoidingView style={ui.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -146,7 +146,7 @@ export function StatusMessage({ text, error = false }: { text: string; error?: b
 export function Loading() { return <View style={ui.loading}><ActivityIndicator color={palette.accent} accessibilityLabel="Loading teams" /></View>; }
 export const ui = StyleSheet.create({
   flex: { flex: 1 }, screen: { flex: 1, backgroundColor: palette.panel }, content: { paddingHorizontal: 18, paddingTop: 20, paddingBottom: 28, gap: 22, backgroundColor: palette.canvas, width: '100%', maxWidth: 720, alignSelf: 'center', flexGrow: 1 },
-  toolbar: { height: 78, backgroundColor: palette.panel, borderBottomWidth: 1, borderBottomColor: palette.line, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 8 }, brandGroup: { flex: 1, maxWidth: 218, minWidth: 0, justifyContent: 'center' }, brandLogo: { width: '100%', aspectRatio: 1548 / 373 }, toolbarEnd: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center' }, assistantButton: { minWidth: 60, minHeight: 44, paddingHorizontal: 9, borderRadius: 12, backgroundColor: palette.badgeSurface, borderWidth: 1, borderColor: '#F5C6AD', alignItems: 'center', justifyContent: 'center', gap: 2 }, assistantLabel: { color: palette.ink, fontSize: 8, lineHeight: 9, textAlign: 'center', fontWeight: '800', letterSpacing: 0.6 }, headerButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  toolbar: { height: 78, backgroundColor: palette.panel, borderBottomWidth: 1, borderBottomColor: palette.line, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 8 }, brandGroup: { flex: 1, maxWidth: 218, minWidth: 0, justifyContent: 'center' }, toolbarEnd: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center' }, assistantButton: { minWidth: 60, minHeight: 44, paddingHorizontal: 9, borderRadius: 12, backgroundColor: palette.badgeSurface, borderWidth: 1, borderColor: '#F5C6AD', alignItems: 'center', justifyContent: 'center', gap: 2 }, assistantLabel: { color: palette.ink, fontSize: 8, lineHeight: 9, textAlign: 'center', fontWeight: '800', letterSpacing: 0.6 }, headerButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   masthead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 24 }, trailing: { marginLeft: 'auto' }, diamond: { width: 11, height: 11, borderColor: palette.accent, borderWidth: 2, transform: [{ rotate: '45deg' }], borderRadius: 2 },
   wordmark: { color: palette.ink, fontWeight: '900', fontSize: 13, letterSpacing: 1.3 }, wordmarkAccent: { color: palette.accent },
   eyebrow: { color: palette.muted, fontSize: 11, letterSpacing: 2.4, fontWeight: '800' }, intro: { gap: 6 }, title: { color: palette.ink, fontSize: 34, fontWeight: '800', letterSpacing: 0.2 }, subtitle: { color: palette.muted, fontSize: 15, lineHeight: 23, maxWidth: 480 },

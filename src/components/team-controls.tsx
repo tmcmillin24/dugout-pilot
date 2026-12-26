@@ -1,3 +1,4 @@
+import { coachInviteLink, validCoachCode } from '@/lib/coach-invite-link';
 import { InlineNameEditor } from './inline-name-editor';
 import { palette } from './app-ui';
 import { randomUUID } from 'expo-crypto';
@@ -16,14 +17,14 @@ function confirmAction(title: string, message: string, action: () => void) {
   else Alert.alert(title, message, [{ text: 'Cancel', style: 'cancel' }, { text: 'Confirm', onPress: action }]);
 }
 
-export function JoinTeam({ onJoined }: { onJoined: (teamId: string) => Promise<void> }) {
-  const [code, setCode] = useState('');
+export function JoinTeam({ onJoined, initialCode = '' }: { onJoined: (teamId: string) => Promise<void>; initialCode?: string }) {
+  const [code, setCode] = useState(initialCode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const inFlight = useRef(false);
   async function accept() {
     if (inFlight.current) return;
-    if (!/^[a-f0-9]{64}$/i.test(code.trim())) { setError('Paste the complete invitation code supplied by your team owner.'); return; }
+    if (!validCoachCode(code)) { setError('Paste the complete invitation code supplied by your team owner.'); return; }
     inFlight.current = true; setBusy(true); setError('');
     try {
       const teamId = await acceptCoachInvite(code);
@@ -102,7 +103,10 @@ export function OwnerPanel({ team, onChanged, view = 'coaches' }: { team: Team; 
       <Text style={s.label}>Invitation for {issued.email}</Text>
       <Text selectable style={s.code}>{issued.code}</Text>
       <Text style={s.body}>Save this code before leaving. You can issue a replacement later.</Text>
-      <Action disabled={busy} onPress={() => { void run(async () => { await Share.share({ message: `You are invited to coach ${team.name} in Dugout Pilot. Sign in or create an account with ${issued.email}, confirm that email, then enter this code under Join a team:\n\n${issued.code}\n\nThis invitation expires in 7 days.` }); }); }}>Share invitation</Action>
+      {Platform.OS === 'web' && <Text selectable style={s.body}>{coachInviteLink(issued.code)}</Text>}
+      {Platform.OS !== 'web' && <Action disabled={busy} onPress={() => { void run(async () => {
+        await Share.share({ message: `Join ${team.name} in Dugout Pilot. Sign in or create an account with ${issued.email} and accept the invitation. It expires in 7 days.\n\n${coachInviteLink(issued.code)}\n\nApp invite code: ${issued.code}` });
+      }); }}>Share invitation</Action>}
       <Action onPress={() => setIssued(null)}>Hide code</Action>
     </View>}
     </>}

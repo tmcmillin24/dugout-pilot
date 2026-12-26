@@ -1,3 +1,4 @@
+import { useTeams } from '@/providers/team-provider';
 import { DisplayText } from '@/components/sports-type';
 import { DirectorTeamStats } from '@/components/director-team-stats';
 import * as Clipboard from 'expo-clipboard';
@@ -17,6 +18,7 @@ import { teamError } from '@/lib/teams';
 
 export default function DirectorScreen(){
  const {width}=useWindowDimensions();
+ const {teams: coachingTeams, select: selectCoachingTeam}=useTeams();
  const {id}=useLocalSearchParams<{id:string}>();
  const [org,setOrg]=useState<Organization|null>(null),[teams,setTeams]=useState<OrganizationTeam[]>([]),[selected,setSelected]=useState(''),[board,setBoard]=useState<Board|null>(null);
  const [page,setPage]=useState(0),[more,setMore]=useState(false),[query,setQuery]=useState(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[statsLoading,setStatsLoading]=useState(false),[error,setError]=useState(''),[statsError,setStatsError]=useState('');
@@ -24,7 +26,7 @@ export default function DirectorScreen(){
  const [copyResult,setCopyResult]=useState<{ code:string; copied:boolean }|null>(null);
  const [statsVersion,setStatsVersion]=useState(0);
  const [season,setSeason]=useState(''),[category,setCategory]=useState<StatGroup|'all'>('all'),[playerId,setPlayerId]=useState('');
- const [teamTab,setTeamTab]=useState<'overview'|'stats'>('overview');
+ const [teamTab,setTeamTab]=useState<'overview'|'roster'|'stats'>('overview');
  const [profileArea,setProfileArea]=useState<StatGroup>('batting');
  const [playerSheetOpen,setPlayerSheetOpen]=useState(false);
  const playerScroll=useRef<ComponentRef<typeof ScrollView>>(null);
@@ -119,19 +121,24 @@ export default function DirectorScreen(){
      <Totals source={report.source}/>
     </View>
     <View accessibilityRole="tablist" style={styles.tabs}>
-     {(['overview','stats'] as const).map(tab=><Pressable key={tab} accessibilityRole="tab"
+     {(['overview','roster','stats'] as const).map(tab=><Pressable key={tab} accessibilityRole="tab"
       accessibilityState={{selected:teamTab===tab}} style={[styles.tab,teamTab===tab&&styles.activeTab]} onPress={()=>setTeamTab(tab)}>
-      <Text style={[ui.rowTitle,teamTab===tab&&styles.activeTabText]}>{tab==='overview'?'Development':'Player rankings'}</Text>
+      <Text style={[ui.rowTitle,teamTab===tab&&styles.activeTabText]}>{tab==='overview'?'Development':tab==='roster'?'Roster':'Player stats'}</Text>
      </Pressable>)}
     </View>
-    <ResponsiveColumns minimum={230} gap={12}>
+    {teamTab!=='roster'&&<ResponsiveColumns minimum={230} gap={12}>
      <Choice label="Stats season" value={report.season} options={seasons.map(value=>({value,label:value}))}
       onChange={value=>{setSeason(value);closePlayerSheet();}}/>
      {teamTab==='overview'&&<Choice label="Development area" value={category}
       options={[{value:'all',label:'All areas'},{value:'batting',label:'Batting'},{value:'pitching',label:'Pitching'},{value:'fielding',label:'Fielding'}]}
       onChange={value=>setCategory(value as StatGroup|'all')}/>}
-    </ResponsiveColumns>
-    {teamTab==='stats'?<DirectorTeamStats key={`${selected}:${report.season}`} players={board.players} stats={report.source.stats} onPlayer={openPlayer}/>:<>
+    </ResponsiveColumns>}
+    {teamTab==='roster'?<Section title="Team roster">
+      {coachingTeams.some(item=>item.id===selected)&&<Button secondary onPress={()=>{void selectCoachingTeam(selected).then(()=>router.push('/roster'));}}>Manage roster</Button>}
+      {board.players.length?<Panel>{board.players.map((item,index)=><MenuRow key={item.id} icon="teams" title={item.name}
+        description={[item.number&&`#${item.number}`,item.positions?.join(' · ')].filter(Boolean).join('  ')}
+        last={index===board.players.length-1} onPress={()=>openPlayer(item.id,'batting')}/>)}</Panel>:<Text style={ui.body}>No players on this roster yet.</Text>}
+    </Section>:teamTab==='stats'?<DirectorTeamStats key={`${selected}:${report.season}`} players={board.players} stats={report.source.stats} onPlayer={openPlayer}/>:<>
      <Section title="Development opportunities">
       <ResponsiveColumns minimum={240} gap={14} stretch>
        {report.areas.map(({area,signals,hasEnoughData})=><Panel key={area} style={styles.area}>

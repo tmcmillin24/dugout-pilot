@@ -1,3 +1,4 @@
+import { AccountMfa } from '@/components/account-mfa';
 import { PlanComparison } from '@/components/plan-access';
 import { TierTesting } from '@/components/tier-testing';
 import { router } from 'expo-router';
@@ -35,6 +36,7 @@ export default function AccountScreen() {
     </Panel></Section>
     {admin && <Section title="Administration"><Panel><MenuRow icon="shield" title="Super Admin" description="Test access overrides for development teams" onPress={() => router.push('/admin')} last /></Panel></Section>}
     {['tristan.mcmillin@yahoo.com','brilestodd@gmail.com'].includes(session?.user.email?.toLowerCase()??'') && !!session?.user.email_confirmed_at && <TierTesting />}
+    <AccountMfa />
     <Section title="Team plans"><PlanComparison/></Section>
     <StatusMessage text={error} error />
     <Button secondary disabled={busy} onPress={confirmSignOut}>{busy ? 'Signing out…' : 'Sign out'}</Button>
