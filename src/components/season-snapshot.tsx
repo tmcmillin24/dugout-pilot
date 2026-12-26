@@ -1,6 +1,7 @@
+import { webWorkspaceLayout } from '@/lib/responsive-layout';
 import { useAccountPreference } from '@/hooks/use-account-preference';
 import { useState } from 'react';
-import { Pressable, Text, View, StyleSheet, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, Text, View, StyleSheet, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
 import { Button, Section, palette, ui } from './app-ui';
 import { Sheet, c } from './coaching-ui';
@@ -16,7 +17,7 @@ type Props={board:Board|null;loading?:boolean;link?:boolean};
 export function SeasonSnapshot(props:Props){const {session}=useAuth(),{active}=useTeams();const storageKey=`snapshot-metrics:${session?.user.id}:${active?.id}`;return <Snapshot key={storageKey} {...props} storageKey={storageKey}/>;}
 function Snapshot({board,loading=false,link=true,storageKey}:Props&{storageKey:string}) {
  const {width,height}=useWindowDimensions(),source=board?statsSource(board):null;
- const landscape=width>=900&&height>=600&&width>height;
+ const landscape = (Platform.OS === 'web' && webWorkspaceLayout(width).desktop) || (width >= 900 && height >= 600 && width > height);
  const hasData=Object.values(source?.stats??{}).some(s=>Object.keys(s).length);
  const choices=snapshotMetrics(source?.stats??{},source?.eraInnings);
  const preference=useAccountPreference(storageKey,SNAPSHOT_DEFAULTS,validateMetrics),selected=preference.value,error=preference.error;

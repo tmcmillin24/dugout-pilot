@@ -1,3 +1,4 @@
+import { webWorkspaceLayout } from '@/lib/responsive-layout';
 import { LineupExport } from '@/components/lineup-export';
 import { PlanGate } from '@/components/plan-access';
 import { defenseLimit, hasPlan } from '@/lib/team-plans';
@@ -10,7 +11,7 @@ import { BattingDisplay } from '@/components/batting-display';
 import { ResponsiveColumns } from '@/components/responsive-columns';
 import { formatPlayerName } from '@/lib/coaching/player-display';
 import { useRef, useState, type ComponentRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Button, Icon, Panel, Section, StatusMessage, palette, ui } from '@/components/app-ui';
 import { Choice, CoachingScreen, Field, FieldRow, Sheet, c } from '@/components/coaching-ui';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -69,7 +70,9 @@ function Defense({ board, game, update }: GameProps) {
   const inningNumber = Number(inning);
   const recorded = game.defenseInnings?.[inningNumber];
   const bench = board.players.filter(p => !Object.values(game.positions).includes(p.id));
-  const {width,height}=useWindowDimensions();const landscape=width>=900&&height>=600&&width>height;
+  const { width, height } = useWindowDimensions();
+  const desktop = Platform.OS === 'web' && webWorkspaceLayout(width).desktop;
+  const landscape = desktop || (width >= 900 && height >= 600 && width > height);
   const rosterHeight=landscape?Math.min(360,Math.max(288,(Math.floor((height-350)*0.55/72)+1)*72)):300;
   const field=<DefensiveDiamond board={board} positions={game.positions} disabled={!writable} onPosition={next => { setAssignmentError(''); setPosition(next); }} />;
   const saveControls=<View style={c.row}><View style={c.grow}><Choice label="Save defense to slot" value={slot} options={board.defensiveLineups.slice(0,limit).map(l => ({ value: l.id, label: l.name }))} onChange={setSlot} disabled={!writable} /></View><Button secondary style={{minHeight:76}} disabled={!writable} onPress={() => { void commit(b => ({ ...b, defensiveLineups: b.defensiveLineups.map(l => l.id === slot ? { ...l, positions: { ...game.positions } } : l) })); }}>SAVE</Button></View>;
@@ -92,7 +95,7 @@ function Defense({ board, game, update }: GameProps) {
   })}</ScrollRoster></Panel></Section></PlanGate>;
   return <>
     <Choice label="Defensive lineup" value={defensiveMode(game, board.defensiveLineups)} options={[{ value: 'manual', label: 'Custom defense' }, ...board.defensiveLineups.slice(0,limit).map(l => ({ value: l.id, label: `${l.name} · P: ${playerName(board, l.positions.P)}` }))]} disabled={!writable} onChange={id => { const lineup = board.defensiveLineups.find(l => l.id === id); if (lineup) void update(g => applyDefensiveLineup(g, lineup, board.players)); else void update(g => ({ ...g, defensiveLineupId: 'manual' })); }} />
-    {landscape?<View key="landscape-defense" style={{flexDirection:'row',alignItems:'stretch',gap:22}}><View style={{flex:0.4,minWidth:0,gap:16}}>{field}<View style={{marginTop:'auto'}}>{saveControls}</View></View><View style={{flex:0.6,minWidth:0,gap:20}}><ResponsiveColumns minimum={210} gap={16}><View style={c.group}>{inningsList}</View><View style={c.group}>{benchList}</View></ResponsiveColumns><View style={{marginTop:'auto'}}>{outingControls}</View></View></View>:<ResponsiveColumns key="portrait-defense" stretch><View style={[c.group,{flexGrow:1,justifyContent:'space-between'}]}>{field}{saveControls}{outingControls}</View><View style={[c.group,{flexGrow:1,justifyContent:'space-between'}]}>{inningsList}{benchList}</View></ResponsiveColumns>}
+    {landscape?<View key="landscape-defense" style={{flexDirection:'row',alignItems:'stretch',gap:22}}><View style={[{flex:0.4,minWidth:0,gap:16},desktop&&{maxWidth:520}]}>{field}<View style={{marginTop:'auto'}}>{saveControls}</View></View><View style={{flex:0.6,minWidth:0,gap:20}}><ResponsiveColumns minimum={210} gap={16}><View style={c.group}>{inningsList}</View><View style={c.group}>{benchList}</View></ResponsiveColumns><View style={{marginTop:'auto'}}>{outingControls}</View></View></View>:<ResponsiveColumns key="portrait-defense" stretch><View style={[c.group,{flexGrow:1,justifyContent:'space-between'}]}>{field}{saveControls}{outingControls}</View><View style={[c.group,{flexGrow:1,justifyContent:'space-between'}]}>{inningsList}{benchList}</View></ResponsiveColumns>}
 
     <Sheet title={`${position ?? ''} assignment`} showSaving={false} open={position !== null} onClose={() => { if (!savingAssignment) setPosition(null); }}>
     <StatusMessage text={assignmentError} error />

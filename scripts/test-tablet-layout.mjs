@@ -19,3 +19,59 @@ const beforeHidden=measured;const hiddenTree=exports.ResponsiveColumns({children
 
 measured=770;const aligned=exports.ResponsiveColumns({children:['field','innings'],stretch:true});assert.equal(aligned.props.style.alignItems,'stretch');
 measured=357;const stacked=exports.ResponsiveColumns({children:['field','innings'],stretch:true});assert.equal(stacked.props.style.alignItems,'flex-start');
+
+// Exercise the web Screen, including its toolbar, navigation, and scroll gutters.
+let screenWidth=2560, platform='web';
+const screens={};
+const screenSource=readFileSync(new URL('../src/components/app-ui.tsx',import.meta.url),'utf8');
+vm.runInNewContext(ts.transpileModule(screenSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,{
+  exports:screens,
+  require:name=>{
+    if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};
+    if(name==='react')return {useState:value=>[value,()=>{}]};
+    if(name==='react-native')return {
+      Platform:{get OS(){return platform;}},
+      useWindowDimensions:()=>({width:screenWidth}),
+      ScrollView:'ScrollView',View:'View',Pressable:'Pressable',
+      StyleSheet:{create:value=>value},
+    };
+    if(name==='expo-router')return {usePathname:()=>'/lineups',Link:'Link'};
+    if(name==='react-native-safe-area-context')return {useSafeAreaInsets:()=>({top:24,bottom:0})};
+    if(name.includes('responsive-layout'))return geometry;
+    if(name.includes('tab-bar-scroll'))return {useTabBarScroll:()=>({hidden:false})};
+    if(name.includes('rules-assistant-provider'))return {useRulesAssistant:()=>null};
+    return {};
+  },
+});
+function findScreenNode(tree,test){
+  if(!tree||typeof tree!=='object')return null;
+  if(test(tree))return tree;
+  for(const child of [tree.props?.children].flat(Infinity)){const found=findScreenNode(child,test);if(found)return found;}
+  return null;
+}
+for(const [system,width,hasDesktopNav,cap,gutter] of [
+  ['web',2560,true,1600,44],['web',1440,true,1600,44],
+  ['web',1050,true,1600,32],['web',768,false,1600,24],
+  ['web',390,false,1600,16],['ios',1366,false,1180,32],
+]){
+  platform=system;screenWidth=width;
+  const tree=screens.Screen({title:'Layout test',children:'Content'});
+  const content=findScreenNode(tree,node=>node.type==='ScrollView');
+  const toolbar=findScreenNode(tree,node=>Array.isArray(node.props?.style)&&node.props.style[0]===screens.ui.toolbar);
+  const desktopNav=findScreenNode(tree,node=>node.type?.name==='DesktopNavigation');
+  const bottomNav=findScreenNode(tree,node=>node.type?.name==='BottomNavigation');
+  assert.equal(!!desktopNav,hasDesktopNav);
+  assert.equal(!!bottomNav,!hasDesktopNav);
+  for(const styles of [content.props.contentContainerStyle,toolbar.props.style]){
+    const applied=Object.assign({},...styles);
+    assert.equal(applied.width,'100%');
+    assert.equal(applied.maxWidth,cap);
+    assert.equal(applied.paddingHorizontal,gutter);
+  }
+  if(desktopNav){
+    const links=desktopNav.type(desktopNav.props).props.children;
+    assert.equal(links.length,5);
+    assert.equal(links.find(link=>link.props.href==='/lineups').props.children.props.accessibilityState.selected,true);
+  }
+}
+console.log('PASS desktop and mobile web Screen geometry, active links, and navigation breakpoint; iPad layout retained.');
