@@ -20,6 +20,10 @@ Use the Dugout Pilot Expo project and Supabase project `rlxscbutvxvsijgtcrbq`. T
 
 Switch the email template when the new app and website are available. Older iOS builds expect a confirmation link.
 
+## Apply the coach invite migration
+
+In the Dugout Pilot Supabase project (`rlxscbutvxvsijgtcrbq`), open **SQL Editor → New query** and run the contents of `supabase/migrations/202612260001_coach_invite_links.sql` before deploying the website or installing the updated app.
+
 ## 2. Deploy the website to Expo Hosting
 
 This deployment uses the Expo production URL. In the Dugout Pilot repo, confirm that your existing project is linked using `npx eas-cli@latest project:info`. If it is unlinked, run `npx eas-cli@latest init` and select your existing Dugout Pilot project. Your local `.env` needs `EXPO_PUBLIC_SUPABASE_URL=https://rlxscbutvxvsijgtcrbq.supabase.co` and the project's `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
@@ -40,8 +44,8 @@ npx eas-cli@latest build --platform ios --profile preview
 ```
 
 - From Home, add a dated game. Open Lineups and select **… → Game notes** on the game card. Enter notes, save, switch games and return. Check the notes on a second device with access when available.
-- For a coach who already has a confirmed account, use the email on that account. Use **Create invite link**, then **Copy invite link** or **Share invite link** to send it. The coach signs in and either opens the invitation link or pastes it under **Teams → Join Team**, then taps **Accept invitation**. Each link is tied to the invited email, expires in seven days, and can grant access once. Revoking the link removes it from Recent invitations.
-- From a team-owner account, create an invitation for a fresh address. Open the share link in a private browser, create the invited account, verify its email using the code and accept the invitation. Test an invalid email code, resend, and an invitation opened under a different address.
+- In **Teams → Manage → Coach Access**, choose **Create invite link** and share it by text. Open it with an existing coach account that has verified its email. The website should add the account to the team automatically.
+- Generate a separate invite and open it in a private browser. Create an account, verify its email with the code, and check that the team opens automatically. Try a revoked link or a link already claimed by a different account. Links can be claimed once and expire after seven days. Previously issued email-specific invitations still require the invited email.
 - On the test account, go to **Account → Account security → Set up authenticator**. Add the time-based setup key to an authenticator app, verify it, and sign out. Sign back in, try an incorrect code, then enter the current code. Repeat in a private browser to validate the hosted flow.
 - In the director site, verify a connected team's roster and player stats. **Manage roster** appears for users with a coaching membership, with the existing team write permissions. Check that a different account cannot open the organization by pasting its dashboard URL.
 

@@ -44,7 +44,7 @@ export async function createTeam(name: string, requestId: string, organizationCo
 }
 
 export type TeamMember = { user_id: string; email: string; role: 'owner' | 'coach' };
-export type TeamInvitation = { id: string; email: string; expires_at: string; status: 'pending' | 'accepted' | 'revoked' | 'expired' };
+export type TeamInvitation = { id: string; email: string | null; expires_at: string; status: 'pending' | 'accepted' | 'revoked' | 'expired' };
 export type ActivationTeam = { id: string; name: string; activation_status: Team['activation_status']; test_access: boolean };
 
 async function rpc<T>(name: string, args?: Record<string, unknown>): Promise<T> {
@@ -55,7 +55,7 @@ async function rpc<T>(name: string, args?: Record<string, unknown>): Promise<T> 
 export const renameTeam = (teamId: string, name: string) => rpc<void>('rename_team', { p_team_id: teamId, p_name: name.trim() });
 export const listTeamCoaches = (teamId: string) => rpc<TeamMember[]>('list_team_coaches', { p_team_id: teamId });
 export const listTeamInvitations = (teamId: string) => rpc<TeamInvitation[]>('list_team_invitations', { p_team_id: teamId });
-export const inviteCoach = (teamId: string, email: string, inviteId: string, code: string) => rpc<string>('invite_coach', { p_team_id: teamId, p_email: email.trim().toLowerCase(), p_invite_id: inviteId, p_code: code });
+export const createCoachInviteLink = (teamId: string, inviteId: string, code: string) => rpc<string>('create_coach_invite_link', { p_team_id: teamId, p_invite_id: inviteId, p_code: code });
 export const revokeCoachInvite = (teamId: string, inviteId: string) => rpc<void>('revoke_coach_invite', { p_team_id: teamId, p_invite_id: inviteId });
 export const acceptCoachInvite = (code: string) => rpc<string>('accept_coach_invite', { p_code: code.trim().toLowerCase() });
 export const removeTeamCoach = (teamId: string, userId: string) => rpc<void>('remove_team_coach', { p_team_id: teamId, p_user_id: userId });

@@ -97,7 +97,7 @@ export default function AuthScreen() {
           <View style={styles.card}>
             <BrandWordmark style={styles.logo} tagline />
             <Text style={styles.heading}>{mode === 'verify' ? 'Verify your email' : mode === 'signin' ? 'Welcome back' : 'Create your account'}</Text>
-            {openingInvite && mode !== 'verify' && <Text style={styles.message}>Use the email your team owner invited. Create an account if you’re new to Dugout Pilot.</Text>}
+            {openingInvite && mode !== 'verify' && <Text style={styles.message}>Sign in or create an account to join your team as a coach.</Text>}
             {mode === 'verify' ? <>
               <Text style={styles.message}>Enter the verification code sent to {email.trim()}.</Text>
               <Text style={styles.label}>Verification code</Text>

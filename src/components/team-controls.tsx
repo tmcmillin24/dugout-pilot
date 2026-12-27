@@ -5,7 +5,7 @@ import { palette } from './app-ui';
 import { randomUUID } from 'expo-crypto';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
-import { acceptCoachInvite, inviteCoach, listActivationTeams, listTeamCoaches, listTeamInvitations, removeTeamCoach, renameTeam, revokeCoachInvite, setTeamTestAccess, teamError, type ActivationTeam, type Team, type TeamInvitation, type TeamMember } from '@/lib/teams';
+import { acceptCoachInvite, createCoachInviteLink, listActivationTeams, listTeamCoaches, listTeamInvitations, removeTeamCoach, renameTeam, revokeCoachInvite, setTeamTestAccess, teamError, type ActivationTeam, type Team, type TeamInvitation, type TeamMember } from '@/lib/teams';
 
 function Action({ children, onPress, disabled = false, danger = false, primary = false }: { children: ReactNode; onPress: () => void; disabled?: boolean; danger?: boolean; primary?: boolean }) {
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[s.action, primary && s.primaryAction, disabled && s.disabled]}><Text style={[s.actionText, primary && s.primaryActionText, danger && s.error]}>{children}</Text></Pressable>;
@@ -18,8 +18,8 @@ function confirmAction(title: string, message: string, action: () => void) {
   else Alert.alert(title, message, [{ text: 'Cancel', style: 'cancel' }, { text: 'Confirm', onPress: action }]);
 }
 
-export function JoinTeam({ onJoined, initialCode = '' }: { onJoined: (teamId: string) => Promise<void>; initialCode?: string }) {
-  const [entry, setEntry] = useState(initialCode);
+export function JoinTeam({ onJoined }: { onJoined: (teamId: string) => Promise<void> }) {
+  const [entry, setEntry] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const inFlight = useRef(false);
@@ -30,15 +30,14 @@ export function JoinTeam({ onJoined, initialCode = '' }: { onJoined: (teamId: st
     inFlight.current = true; setBusy(true); setError('');
     try {
       const teamId = await acceptCoachInvite(code);
-      if (!initialCode) setEntry('');
+      setEntry('');
       await onJoined(teamId);
     } catch (reason) { setError(teamError(reason)); }
     finally { inFlight.current = false; setBusy(false); }
   }
   return <View style={s.section}>
-    <Text style={s.body}>Use the email address the team owner invited.</Text>
-    {!initialCode && <TextInput accessibilityLabel="Invite link or code" style={s.input} value={entry} onChangeText={setEntry}
-      editable={!busy} autoCorrect={false} autoCapitalize="none" placeholder="Paste invite link or code" placeholderTextColor="#778397" />}
+    <TextInput accessibilityLabel="Invite link or code" style={s.input} value={entry} onChangeText={setEntry}
+      editable={!busy} autoCorrect={false} autoCapitalize="none" placeholder="Paste invite link or code" placeholderTextColor="#778397" />
     <Message text={error} error />
     <Action primary disabled={busy} onPress={() => { void accept(); }}>{busy ? 'Joining…' : 'Accept invitation'}</Action>
   </View>;
@@ -46,15 +45,14 @@ export function JoinTeam({ onJoined, initialCode = '' }: { onJoined: (teamId: st
 
 export function OwnerPanel({ team, onChanged, view = 'coaches' }: { team: Team; onChanged: () => Promise<void>; view?: 'settings' | 'coaches' }) {
   const [editingName, setEditingName] = useState(false);
-  const [email, setEmail] = useState('');
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [invitations, setInvitations] = useState<TeamInvitation[]>([]);
   const [loading, setLoading] = useState(view === 'coaches');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [issued, setIssued] = useState<{ code: string; email: string; id: string } | null>(null);
-  const request = useRef<{ email: string; code: string; id: string } | null>(null);
+  const [issued, setIssued] = useState<{ code: string; id: string } | null>(null);
+  const request = useRef<{ code: string; id: string } | null>(null);
   const lock = useRef(false);
   const alive = useRef(true);
   const revision = useRef(0);
@@ -79,15 +77,12 @@ export function OwnerPanel({ team, onChanged, view = 'coaches' }: { team: Team; 
     finally { lock.current = false; if (alive.current) setBusy(false); }
   }
   function createInvite() {
-    const address = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address) || address.length > 254) { setError('Enter a valid coach email address.'); return; }
     void run(async () => {
-      setIssued(null);
-      if (!request.current || request.current.email !== address) request.current = { email: address, id: randomUUID(), code: (randomUUID() + randomUUID()).replaceAll('-', '') };
-      const draft = request.current;
-      await inviteCoach(team.id, draft.email, draft.id, draft.code);
+      const draft = request.current ??= { id: randomUUID(), code: (randomUUID() + randomUUID()).replaceAll('-', '') };
+      await createCoachInviteLink(team.id, draft.id, draft.code);
       if (!alive.current) return;
-      setIssued(draft); request.current = null; setEmail('');
+      setIssued(draft);
+      request.current = null;
       await load();
     });
   }
@@ -107,7 +102,6 @@ export function OwnerPanel({ team, onChanged, view = 'coaches' }: { team: Team; 
       <Text style={s.heading}>Invite a coach</Text>
       {issued ? <>
         <Text style={s.label}>Invite link ready</Text>
-        <Text style={s.label}>{issued.email}</Text>
         <Text style={s.body}>One-time use · Expires in 7 days</Text>
         <Action primary disabled={busy} onPress={() => { void run(async () => {
           const copied = await Clipboard.setStringAsync(coachInviteLink(issued.code));
@@ -120,21 +114,17 @@ export function OwnerPanel({ team, onChanged, view = 'coaches' }: { team: Team; 
         }); }}>Share invite link</Action>}
         <Action disabled={busy} onPress={() => { setIssued(null); setError(''); setNotice(''); }}>Create another invite</Action>
       </> : <>
-        <Text style={s.body}>Create a one-time link to send by text. The coach uses this email to sign in or create an account on the website.</Text>
-        <Text style={s.label}>Coach email</Text>
-        <TextInput accessibilityLabel="Coach email" style={s.input} value={email} onChangeText={setEmail}
-          editable={!busy} keyboardType="email-address" autoCorrect={false} autoCapitalize="none"
-          autoComplete="email" placeholder="coach@example.com" placeholderTextColor="#778397" />
-        <Action primary disabled={busy || !email.trim()} onPress={createInvite}>{busy ? 'Creating…' : 'Create invite link'}</Action>
+        <Text style={s.body}>Send the link directly to your coach. The first verified account to claim it joins your team.</Text>
+        <Action primary disabled={busy} onPress={createInvite}>{busy ? 'Creating…' : 'Create invite link'}</Action>
       </>}
     </View>
     <Text style={s.heading}>Recent invitations</Text>
     {!loading && !invitations.length && <Text style={s.body}>No invitations yet.</Text>}
     {invitations.map(invitation => <View key={invitation.id} style={s.box}>
-      <Text style={s.label}>{invitation.email}</Text>
+      <Text style={s.label}>{invitation.email ?? 'Coach invite link'}</Text>
       <Text style={s.body}>{invitation.status} · Expires {new Date(invitation.expires_at).toLocaleDateString()}</Text>
       {invitation.status === 'pending' && <Action disabled={busy} onPress={() => {
-        confirmAction('Revoke invitation?', `The invitation for ${invitation.email} will stop working.`, () => {
+        confirmAction('Revoke invitation?', 'This invite link will stop working.', () => {
           void run(async () => {
             await revokeCoachInvite(team.id, invitation.id);
             if (!alive.current) return;
