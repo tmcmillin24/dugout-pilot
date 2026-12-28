@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { Button, Panel, Section, StatusMessage, palette, ui } from './app-ui';
 import { BrandWordmark } from './brand-wordmark';
 
-type TotpFactor = { id: string; friendly_name?: string };
+export type TotpFactor = { id: string; friendly_name?: string };
 type Enrollment = { id: string; secret: string };
 
 function messageFor(error: unknown): string {
@@ -19,7 +19,15 @@ function AuthenticatorCode({ code, onChange, busy }: { code: string; onChange: (
     keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" editable={!busy} />;
 }
 
-export function AuthenticatorChallenge({ factors, onVerified }: { factors: TotpFactor[]; onVerified: () => void }) {
+export function AuthenticatorChallenge({
+  factors, onVerified, auth = supabase.auth, onCancel, verifyLabel = 'Verify and sign in',
+}: {
+  factors: TotpFactor[];
+  onVerified: () => void;
+  auth?: typeof supabase.auth;
+  onCancel?: () => void;
+  verifyLabel?: string;
+}) {
   const [selected, setSelected] = useState(factors[0]?.id ?? '');
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
@@ -31,7 +39,7 @@ export function AuthenticatorChallenge({ factors, onVerified }: { factors: TotpF
     setBusy(true);
     setError('');
     try {
-      const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: selected, code });
+      const { error } = await auth.mfa.challengeAndVerify({ factorId: selected, code });
       if (error) throw error;
       onVerified();
     } catch (reason) { setError(messageFor(reason)); }
@@ -46,8 +54,8 @@ export function AuthenticatorChallenge({ factors, onVerified }: { factors: TotpF
         onPress={() => { setSelected(factor.id); setCode(''); }}>{factor.friendly_name ?? `Authenticator ${index + 1}`}</Button>)}
       <AuthenticatorCode code={code} onChange={setCode} busy={busy} />
       <StatusMessage text={error} error />
-      <Button disabled={busy || code.length !== 6 || !selected} onPress={() => { void submit(); }}>{busy ? 'Checking…' : 'Verify and sign in'}</Button>
-      <Button secondary disabled={busy} onPress={() => { void supabase.auth.signOut({scope:'local'}).then(({error}) => { if (error) setError(error.message); }).catch(reason => setError(messageFor(reason))); }}>Back to sign in</Button>
+      <Button disabled={busy || code.length !== 6 || !selected} onPress={() => { void submit(); }}>{busy ? 'Checking…' : verifyLabel}</Button>
+      <Button secondary disabled={busy} onPress={() => { if (onCancel) { onCancel(); return; } void auth.signOut({scope:'local'}).then(({error}) => { if (error) setError(error.message); }).catch(reason => setError(messageFor(reason))); }}>Back to sign in</Button>
     </View>
   </SafeAreaView>;
 }
