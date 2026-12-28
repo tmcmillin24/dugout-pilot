@@ -223,15 +223,15 @@ export default function AuthScreen() {
                 onSubmitEditing={submit} returnKeyType="go" />
               {!!confirmPassword && password !== confirmPassword && <Text accessibilityLiveRegion="polite" style={[styles.message, styles.error]}>Passwords don’t match.</Text>}
             </>}
+            {mode === 'signin' && <Pressable accessibilityRole="button" disabled={busy} onPress={() => changeMode('reset')} style={styles.forgotPassword}>
+              <Text style={styles.switchText}>Forgot password?</Text>
+            </Pressable>}
             {!!message && <Text accessibilityLiveRegion="polite" style={[styles.message, failed && styles.error]}>{message}</Text>}
             <Pressable accessibilityRole="button" accessibilityState={{ disabled: submitDisabled }} disabled={submitDisabled} onPress={submit} style={[styles.button, submitDisabled && styles.disabled]}>
               {busy && !resending ? <ActivityIndicator color={palette.ink} /> : <Text style={styles.buttonText}>{submitLabels[mode]}</Text>}
             </Pressable>
             {usesCode && <Pressable accessibilityRole="button" disabled={busy} onPress={resendCode} style={styles.switch}>
               <Text style={styles.switchText}>{resending ? 'Sending…' : 'Send a new code'}</Text>
-            </Pressable>}
-            {mode === 'signin' && <Pressable accessibilityRole="button" disabled={busy} onPress={() => changeMode('reset')} style={styles.switch}>
-              <Text style={styles.switchText}>Forgot password?</Text>
             </Pressable>}
             <Pressable accessibilityRole="button" disabled={busy}
               onPress={mode.startsWith('reset') ? leaveRecovery : () => changeMode(mode === 'signin' ? 'signup' : 'signin')} style={styles.switch}>
@@ -257,5 +257,6 @@ const styles = StyleSheet.create({
   message: { color: palette.cardInk, marginBottom: 16, lineHeight: 22 }, error: { color: '#B3261E' }, disabled: { opacity: 0.6 },
   button: { backgroundColor: palette.accent, borderRadius: 4, minHeight: 52, justifyContent: 'center', alignItems: 'center' },
   buttonText: { color: palette.ink, fontWeight: '800', fontSize: 16 },
+  forgotPassword: { minHeight: 44, alignSelf: 'flex-end', justifyContent: 'center', marginTop: -14, marginBottom: 8 },
   switch: { paddingTop: 22, paddingBottom: 4, alignItems: 'center' }, switchText: { color: '#AD3A0D', textAlign: 'center', fontWeight: '600', fontSize: 13 },
 });
