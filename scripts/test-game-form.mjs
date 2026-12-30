@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+const jsx=(type,props,key)=>({type,props,key});let seeds=[],index=0,commits=0,closed=0,board={games:[],activeGameId:''};
+const exports={};const source=readFileSync(new URL('../src/components/game-card.tsx',import.meta.url),'utf8');
+vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports,require:name=>name==='react'?{useState:value=>{const i=index++;return [i<seeds.length?seeds[i]:typeof value==='function'?value():value,next=>{seeds[i]=next;}];}}:name==='react/jsx-runtime'?{jsx,jsxs:jsx}:name==='react-native'?{StyleSheet:{create:x=>x},Text:'Text',View:'View',Pressable:'Pressable'}:name.includes('coaching-provider')?{useCoaching:()=>({writable:true,busy:false,commit:async change=>{board=change(board);commits++;return true;}})}:name.includes('practice-time')?{timeLabel:value=>value}:name.includes('calendar')?{displayDate:value=>value,parseCalendarDate:value=>/^\d{4}-\d{2}-\d{2}$/.test(value)?new Date(value):null}:name.includes('app-ui')?{Button:'Button',MenuRow:'MenuRow',Panel:'Panel',Icon:'Icon',palette:{},ui:{}}:name.includes('coaching-ui')?{c:{},Field:'Field',Sheet:'Sheet'}:{}});
+function form(date,creating=true,notes='Bring extra baseballs.'){seeds=[false,'Game 2','Thunder','1',date,'17:30','',notes];index=0;return exports.GameDetails({game:{id:'new',lineup:['p'],positions:{P:'p'}},creating,close:()=>closed++});}
+function first(tree,predicate){if(!tree||typeof tree!=='object')return null;if(predicate(tree))return tree;for(const child of [tree.props?.children].flat(Infinity)){const result=first(child,predicate);if(result)return result;}return null;}
+const find=(tree,label)=>first(tree,node=>node.type==='Button'&&node.props.children===label);
+
+let tree=form('');assert.equal(find(tree,'ADD GAME').props.disabled,true);assert.equal(commits,0);
+tree=form('2026-11-03');assert.equal(commits,0,'Opening and editing a draft must not persist');find(tree,'CANCEL').props.onPress();assert.equal(commits,0,'Cancel must not persist');assert.equal(closed,1);
+find(tree,'ADD GAME').props.onPress();await new Promise(resolve=>setTimeout(resolve,0));assert.equal(commits,1);assert.equal(board.games.length,1);assert.equal(board.games[0].opponent,'Thunder');assert.equal(board.games[0].date,'2026-11-03');assert.equal(board.games[0].time,'17:30');assert.equal(board.games[0].notes,'Bring extra baseballs.');assert.equal(board.activeGameId,'new');assert.equal(board.games[0].lineup[0],'p');assert.equal(closed,2);
+tree=form('2026-11-04',false,'  Bring catcher gear.  ');find(tree,'SAVE DETAILS').props.onPress();await new Promise(resolve=>setTimeout(resolve,0));assert.equal(board.games.length,1);assert.equal(board.games[0].date,'2026-11-04');assert.equal(board.games[0].notes,'Bring extra baseballs.');
+assert.equal(first(tree,node=>node.type==='Field'&&node.props.label==='Game notes'),null);
+board.games.push({id:'other',notes:'Different game'});
+seeds=[];index=0;
+let card=exports.GameCard({board,game:board.games[0]});
+first(card,node=>node.props['accessibilityLabel']==='Game options').props.onPress();
+index=0;
+card=exports.GameCard({board,game:board.games[0]});
+first(card,node=>node.type==='MenuRow'&&node.props.title==='Game notes').props.onPress();
+index=0;
+card=exports.GameCard({board,game:board.games[0]});
+const notesSheet=first(card,node=>node.type==='Sheet'&&node.props.open&&node.props.title==='Game notes');
+assert.ok(notesSheet);
+const editor=notesSheet.props.children.flat(Infinity).find(node=>typeof node?.type==='function');
+assert.ok(editor);
+seeds=[];index=0;
+let notes=editor.type(editor.props);
+assert.equal(first(notes,node=>node.type==='Field').props.value,'Bring extra baseballs.');
+assert.equal(find(notes,'Save notes').props.disabled,true);
+first(notes,node=>node.type==='Field').props.onChange('  Bring catcher gear.  ');
+index=0;
+notes=editor.type(editor.props);
+find(notes,'Save notes').props.onPress();
+await new Promise(resolve=>setTimeout(resolve,0));
+assert.equal(board.games[0].notes,'Bring catcher gear.');
+assert.equal(board.games[0].date,'2026-11-04');
+assert.equal(board.games[1].notes,'Different game');
+console.log('PASS game options open the notes editor, existing notes survive game edits, and saves affect only the selected game notes.');
+console.log('PASS game form: date required for creation, drafts/cancel do not save, Add saves entered details once and selects game, Edit updates existing game.');
